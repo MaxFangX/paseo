@@ -346,57 +346,29 @@ describe("closing a terminal tab", () => {
     return open({ kind: "terminal", terminalId: "t1" });
   }
 
-  it("kills the terminal and drops it from the cached list once confirmed", async () => {
+  // PATCH(terminal-close-confirm): a terminal tab closes without asking.
+  it("kills the terminal and drops it from the cached list without asking", async () => {
     const { closeTab, dialog, daemon, queryClient } = setup();
     const tabId = openTerminal(queryClient);
-    dialog.answer(true);
 
     await expect(closeTab(WORKSPACE_KEY, tabId)).resolves.toBe(true);
 
     expect(openTabIds()).not.toContain(tabId);
+    expect(dialog.prompts).toEqual([]);
     expect(daemon.requests).toEqual([["killTerminal", "t1"]]);
     expect(queryClient.getQueryData(TERMINALS_KEY)).toEqual({ terminals: [{ id: "t2" }] });
   });
 
-  it("keeps the tab and the terminal when cancelled", async () => {
-    const { closeTab, dialog, daemon, queryClient } = setup();
-    const tabId = openTerminal(queryClient);
-    dialog.answer(false);
-
-    await expect(closeTab(WORKSPACE_KEY, tabId)).resolves.toBe(false);
-
-    expect(openTabIds()).toContain(tabId);
-    expect(daemon.requests).toEqual([]);
-  });
-
   it("refetches the terminal list when the daemon cannot kill the terminal", async () => {
-    const { closeTab, dialog, daemon, queryClient } = setup();
+    const { closeTab, daemon, queryClient } = setup();
     const tabId = openTerminal(queryClient);
     daemon.killSucceeds = false;
-    dialog.answer(true);
 
     await closeTab(WORKSPACE_KEY, tabId);
 
     await vi.waitFor(() =>
       expect(queryClient.getQueryState(TERMINALS_KEY)?.isInvalidated).toBe(true),
     );
-  });
-
-  it("reports the tab as closing while its prompt is open and asks only once", async () => {
-    const { closeTab, closing, dialog, queryClient } = setup();
-    const tabId = openTerminal(queryClient);
-    let answer: (confirmed: boolean) => void = () => {};
-    dialog.answer(new Promise<boolean>((resolve) => (answer = resolve)));
-
-    const first = closeTab(WORKSPACE_KEY, tabId);
-    await vi.waitFor(() => expect(dialog.prompts).toHaveLength(1));
-    expect(closing.getState()[WORKSPACE_KEY]?.has(tabId)).toBe(true);
-    await expect(closeTab(WORKSPACE_KEY, tabId)).resolves.toBe(false);
-
-    answer(false);
-    await first;
-    expect(closing.getState()[WORKSPACE_KEY]?.has(tabId)).toBe(false);
-    expect(dialog.prompts).toHaveLength(1);
   });
 });
 
@@ -436,6 +408,24 @@ describe("closing an agent tab", () => {
 
     expect(openTabIds()).toContain(tabId);
     expect(daemon.requests).toEqual([]);
+  });
+
+  it("reports the tab as closing while its prompt is open and asks only once", async () => {
+    const { closeTab, closing, dialog } = setup();
+    seedAgent("a1", { status: "running" });
+    const tabId = open({ kind: "agent", agentId: "a1" });
+    let answer: (confirmed: boolean) => void = () => {};
+    dialog.answer(new Promise<boolean>((resolve) => (answer = resolve)));
+
+    const first = closeTab(WORKSPACE_KEY, tabId);
+    await vi.waitFor(() => expect(dialog.prompts).toHaveLength(1));
+    expect(closing.getState()[WORKSPACE_KEY]?.has(tabId)).toBe(true);
+    await expect(closeTab(WORKSPACE_KEY, tabId)).resolves.toBe(false);
+
+    answer(false);
+    await first;
+    expect(closing.getState()[WORKSPACE_KEY]?.has(tabId)).toBe(false);
+    expect(dialog.prompts).toHaveLength(1);
   });
 
   it("only releases a subagent's open-tab label, leaving it running", async () => {

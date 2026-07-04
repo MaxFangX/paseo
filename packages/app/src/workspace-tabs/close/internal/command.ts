@@ -635,16 +635,7 @@ export function createWorkspaceTabClose(ports: WorkspaceTabClosePorts) {
     terminalId: string;
   }): Promise<boolean> {
     const { workspaceKey, serverId, tabId, terminalId } = input;
-    const confirmed = await ports.confirm({
-      title: i18n.t("workspace.tabs.confirmations.closeTerminalTitle"),
-      message: i18n.t("workspace.tabs.confirmations.closeTerminalMessage"),
-      confirmLabel: i18n.t("workspace.tabs.confirmations.close"),
-      cancelLabel: i18n.t("workspace.tabs.confirmations.cancel"),
-      destructive: true,
-    });
-    if (!confirmed) {
-      return false;
-    }
+    // PATCH(terminal-close-confirm): close without asking first.
 
     const queryKey = buildHostTerminalsQueryKey(serverId);
     // Only lists holding the terminal are written: a write also bumps a list's update time.
