@@ -3345,6 +3345,8 @@ class ClaudeAgentSession implements AgentSession {
       this.pushEvent({ type: "options_changed", provider: "claude", patch: { ultracode: false } });
       this.queryRestartNeeded = true;
     }
+    // PATCH(claude-midturn-restart): re-applying the current option needs no restart.
+    if (this.config.thinkingOptionId === previousThinkingOptionId) return;
     if (!(await this.applyEffortToRunningQuery(previousThinkingOptionId))) {
       this.queryRestartNeeded = true;
     }
