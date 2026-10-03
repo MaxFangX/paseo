@@ -377,6 +377,7 @@ import { resolveWorktreeSourceCwd } from "./workspace-source.js";
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 import { buildAgentSteerOnlyResponse } from "./agent/steer-only.js"; // PATCH(steer-only)
 import { buildAgentMoveResponse } from "./agent/move-agent.js"; // PATCH(agent-move)
+import { buildAgentForkNativeResponse } from "./agent/native-fork.js"; // PATCH(native-fork)
 
 type ProviderSubagentManagerEvent = Extract<
   AgentManagerEvent,
@@ -3525,6 +3526,8 @@ export class Session {
         return this.handleDetachAgentRequest(msg.agentId, msg.requestId);
       case "agent.move.request": // PATCH(agent-move)
         return this.handleAgentMoveRequest(msg);
+      case "agent.fork_native.request": // PATCH(native-fork)
+        return this.handleAgentForkNativeRequest(msg);
       default:
         return undefined;
     }
@@ -10173,6 +10176,24 @@ export class Session {
       msg,
     );
     this.emit({ type: "agent.move.response", payload });
+  }
+
+  // PATCH(native-fork)
+  private async handleAgentForkNativeRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.fork_native.request" }>,
+  ): Promise<void> {
+    const payload = await buildAgentForkNativeResponse(
+      {
+        agentManager: this.agentManager,
+        agentStorage: this.agentStorage,
+        agentUpdates: this.agentUpdates,
+        logger: this.sessionLogger,
+        timelineEpoch: (timeline) => this.wireEpoch(timeline.epoch, timeline.retirementCount),
+        buildAgentPayload: (agent) => this.buildAgentPayload(agent),
+      },
+      msg,
+    );
+    this.emit({ type: "agent.fork_native.response", payload });
   }
 
   // PATCH(agent-mark-unread)

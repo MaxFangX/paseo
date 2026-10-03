@@ -941,6 +941,9 @@ export interface AgentSession {
   revertFiles?(input: { messageId: string }): Promise<void>;
   /** `revertConversation` plus file changes, with the same outcome contract. */
   revertBoth?(input: { messageId: string }): Promise<ConversationRewindResult | void>;
+  // PATCH(native-fork): copies the session through the turn opened by `userMessageId` into a
+  // new, independently resumable session and returns its persistence handle.
+  forkConversation?(input: { userMessageId: string }): Promise<AgentPersistenceHandle>;
   // PATCH(agent-move): relocates provider state that lives beside the session's cwd so the
   // session can be resumed under `cwd`. Providers whose state is cwd-independent omit this.
   moveConversation?(input: { cwd: string }): Promise<void>;

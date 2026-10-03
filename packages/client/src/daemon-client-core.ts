@@ -80,6 +80,7 @@ import type {
   FileWriteResult,
   FetchAgentTimelineResponseMessage,
   AgentForkContextResponseMessage,
+  AgentForkNativeResponseMessage, // PATCH(native-fork)
   AgentMoveResponseMessage, // PATCH(agent-move)
   GitSetupOptions,
   CheckoutStatusResponse,
@@ -1017,6 +1018,7 @@ type ScheduleUpdatePayload = Extract<
 >["payload"];
 export type FetchAgentTimelinePayload = FetchAgentTimelineResponseMessage["payload"];
 export type AgentForkContextPayload = AgentForkContextResponseMessage["payload"];
+export type AgentForkNativePayload = AgentForkNativeResponseMessage["payload"]; // PATCH(native-fork)
 export type AgentMovePayload = AgentMoveResponseMessage["payload"]; // PATCH(agent-move)
 
 export type FetchAgentTimelineDirection = FetchAgentTimelinePayload["direction"];
@@ -3053,6 +3055,28 @@ export class DaemonClientCore {
     return payload.delivery
       ? { delivery: payload.delivery }
       : { delivery: null, reason: payload.reason ?? "the agent was left as it was" };
+  }
+
+  // PATCH(native-fork)
+  async forkAgentNatively(
+    agentId: string,
+    options: AgentForkContextOptions = {},
+  ): Promise<AgentForkNativePayload> {
+    const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.fork_native.response">(
+      {
+        requestId: options.requestId,
+        message: {
+          type: "agent.fork_native.request",
+          agentId,
+          ...(options.boundaryCursor ? { boundaryCursor: options.boundaryCursor } : {}),
+          ...(options.boundaryMessageId ? { boundaryMessageId: options.boundaryMessageId } : {}),
+        },
+      },
+    );
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    return payload;
   }
 
   // PATCH(agent-move)

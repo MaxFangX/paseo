@@ -110,6 +110,7 @@ import {
   revertClaudeFiles,
   type ClaudeRewindSdk,
 } from "./rewind.js";
+import { forkClaudeConversation } from "./native-fork.js"; // PATCH(native-fork)
 import { normalizeProviderReplayTimestamp } from "../../provider-history-timestamps.js";
 import { claudeConfigDir, claudeProjectDirSync, claudeTranscriptPath } from "./project-dir.js";
 import { moveClaudeTranscript } from "./move-transcript.js"; // PATCH(agent-move)
@@ -3799,6 +3800,26 @@ class ClaudeAgentSession implements AgentSession {
       toCwd: input.cwd,
       configDir: claudeConfigDir(this.harnessEnvironment),
     });
+  }
+
+  // PATCH(native-fork): rewind's anchors name the cut, so they load from the transcript first.
+  async forkConversation(input: { userMessageId: string }): Promise<AgentPersistenceHandle> {
+    await this.ensureHistoryReady();
+    const persistence = this.describePersistence();
+    const transcriptPath = persistence
+      ? await this.resolveHistoryPath(persistence.sessionId)
+      : null;
+    if (!persistence || !transcriptPath) {
+      throw new Error("Claude session is not ready for forking");
+    }
+    const fork = await forkClaudeConversation({
+      sdk: this.rewindSdk,
+      sessionId: persistence.sessionId,
+      transcriptPath,
+      turnAnchors: this.rewindTurnAnchors,
+      userMessageId: this.resolveClaudeMessageId(input.userMessageId),
+    });
+    return { ...persistence, sessionId: fork.sessionId, nativeHandle: fork.sessionId };
   }
 
   async revertFiles(input: { messageId: string }): Promise<void> {

@@ -124,6 +124,7 @@ import {
 } from "./codex/app-server-transport.js";
 import { codexAppServerStartup } from "./codex/app-server-startup.js";
 import { type CodexUserMessageTurnIndex, revertCodexConversation } from "./codex/rewind.js";
+import { forkCodexConversation } from "./codex/native-fork.js"; // PATCH(native-fork)
 import {
   type CodexHistoryRow,
   type CodexHistoryStatus,
@@ -5900,6 +5901,54 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     // A failure after the switch leaves what the fork kept unreported; the resumed history shows it.
     return cut ?? { kind: "unreported" };
+  }
+
+  // PATCH(native-fork): a copy forked in this process would stay loaded here, and its rollout
+  // writer would block the new agent's own app-server from resuming it. So fork in a throwaway
+  // app-server, as readArchivedHistory reads.
+  async forkConversation(input: { userMessageId: string }): Promise<AgentPersistenceHandle> {
+    await this.connect();
+    await this.ensureHistoryIndexed();
+    const persistence = this.describePersistence();
+    if (!persistence) {
+      throw new Error("Codex thread is not ready for forking");
+    }
+
+    const { client, initialized } = await codexAppServerStartup.start({
+      stateDirKey: codexStartupStateDirKey(this.harnessEnvironment),
+      spawn: this.spawnAppServer,
+      createClient: (child) =>
+        new CodexAppServerClient(child, this.logger, () => this.traceContext()),
+      initializeParams: buildCodexAppServerInitializeParams(),
+      logger: this.logger,
+      signal: this.startupAbort.signal,
+    });
+    try {
+      const threadId = await forkCodexConversation({
+        client,
+        threadId: persistence.sessionId,
+        cwd: this.config.cwd ?? null,
+        model: this.config.model ?? null,
+        serviceTier: this.serviceTier,
+        config: this.buildCodexInnerConfig(),
+        developerInstructions: this.threadDeveloperInstructions(),
+        userMessageTurns: this.codexUserMessageTurns(),
+        userMessageId: input.userMessageId,
+        threadRollbackAvailable: codexServerHasThreadRollback(
+          toObjectRecord(initialized)?.userAgent,
+        ),
+      });
+      // Pending questions stay with the source; some belong to turns the copy drops.
+      const { asyncQuestions: _sourceQuestions, ...metadata } = persistence.metadata;
+      return {
+        ...persistence,
+        sessionId: threadId,
+        nativeHandle: threadId,
+        metadata: { ...metadata, threadId },
+      };
+    } finally {
+      await client.dispose();
+    }
   }
 
   async interrupt(): Promise<void> {

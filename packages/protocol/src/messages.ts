@@ -2467,6 +2467,11 @@ export const AgentForkContextRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+// PATCH(native-fork): fork the provider session itself into a new agent.
+export const AgentForkNativeRequestMessageSchema = AgentForkContextRequestMessageSchema.extend({
+  type: z.literal("agent.fork_native.request"),
+});
+
 // PATCH(steer-only): put a message into the agent's running turn, or do nothing. Unlike a send
 // that steers, it never replaces a turn and never answers a permission prompt. It starts a turn
 // only when asked to with `startWhenIdle`, and then only on an agent with nothing under way.
@@ -4174,6 +4179,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ProviderSubagentTimelineRequestMessageSchema,
   SetAgentTimelineSubscriptionRequestMessageSchema,
   AgentForkContextRequestMessageSchema,
+  AgentForkNativeRequestMessageSchema, // PATCH(native-fork)
   AgentSteerOnlyRequestMessageSchema, // PATCH(steer-only)
   AgentMoveRequestMessageSchema, // PATCH(agent-move)
   AgentMarkUnreadRequestMessageSchema, // PATCH(agent-mark-unread)
@@ -4664,6 +4670,8 @@ export const ServerInfoStatusPayloadSchema = z
         agentForkContext: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
         agentForkContextCursor: z.boolean().optional(),
+        // PATCH(native-fork): the daemon handles agent.fork_native.request.
+        agentForkNative: z.boolean().optional(),
         // PATCH(steer-only): the daemon handles agent.steer_only.request.
         agentSteerOnly: z.boolean().optional(),
         // PATCH(agent-move): the daemon handles agent.move.request.
@@ -6069,6 +6077,18 @@ export const AgentForkContextResponseMessageSchema = z.object({
     itemCount: z.number().int().nonnegative(),
     boundaryMessageId: z.string().nullable(),
     boundaryCursor: AgentTimelineCursorSchema.nullable().optional(),
+    error: z.string().nullable(),
+  }),
+});
+
+// PATCH(native-fork): a null `agent` without an error means the source cannot be forked
+// natively, so the caller should fall back to the fork-context attachment.
+export const AgentForkNativeResponseMessageSchema = z.object({
+  type: z.literal("agent.fork_native.response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    agent: AgentSnapshotPayloadSchema.nullable(),
     error: z.string().nullable(),
   }),
 });
@@ -8682,6 +8702,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SetAgentTimelineSubscriptionResponseMessageSchema,
   AgentAttentionRequiredMessageSchema,
   AgentForkContextResponseMessageSchema,
+  AgentForkNativeResponseMessageSchema, // PATCH(native-fork)
   AgentSteerOnlyResponseMessageSchema, // PATCH(steer-only)
   AgentMoveResponseMessageSchema, // PATCH(agent-move)
   AgentMarkUnreadResponseMessageSchema, // PATCH(agent-mark-unread)
@@ -8934,6 +8955,7 @@ export type AgentTimelineListPromptsResponseMessage = z.infer<
   typeof AgentTimelineListPromptsResponseMessageSchema
 >;
 export type AgentForkContextResponseMessage = z.infer<typeof AgentForkContextResponseMessageSchema>;
+export type AgentForkNativeResponseMessage = z.infer<typeof AgentForkNativeResponseMessageSchema>; // PATCH(native-fork)
 export type AgentSteerOnlyResponseMessage = z.infer<typeof AgentSteerOnlyResponseMessageSchema>; // PATCH(steer-only)
 export type AgentMoveResponseMessage = z.infer<typeof AgentMoveResponseMessageSchema>; // PATCH(agent-move)
 export type AgentMarkUnreadResponseMessage = z.infer<typeof AgentMarkUnreadResponseMessageSchema>; // PATCH(agent-mark-unread)
@@ -9081,6 +9103,7 @@ export type ProjectSuggestion = z.infer<typeof ProjectSuggestionSchema>;
 export type ProjectSuggestionsResponse = z.infer<typeof ProjectSuggestionsResponseSchema>;
 export type FetchAgentRequestMessage = z.infer<typeof FetchAgentRequestMessageSchema>;
 export type AgentForkContextRequestMessage = z.infer<typeof AgentForkContextRequestMessageSchema>;
+export type AgentForkNativeRequestMessage = z.infer<typeof AgentForkNativeRequestMessageSchema>; // PATCH(native-fork)
 export type AgentSteerOnlyRequestMessage = z.infer<typeof AgentSteerOnlyRequestMessageSchema>; // PATCH(steer-only)
 export type AgentMoveRequestMessage = z.infer<typeof AgentMoveRequestMessageSchema>; // PATCH(agent-move)
 export type AgentMarkUnreadRequestMessage = z.infer<typeof AgentMarkUnreadRequestMessageSchema>; // PATCH(agent-mark-unread)
