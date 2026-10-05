@@ -88,6 +88,11 @@ import {
   remapDraftCwdToWorkspace,
 } from "./new-workspace-fork-context";
 import {
+  createAgentInOpenWorkspace,
+  preferOpenWorkspace,
+  useOpenWorkspaceForCheckout,
+} from "./new-workspace-reuse"; // PATCH(workspace-reuse)
+import {
   buildPickerOptionData,
   defaultBasePickerItem,
   pickerItemLabel,
@@ -414,6 +419,7 @@ interface CreateChatAgentInput {
   payload: MessagePayload;
   composerState: ReturnType<typeof useAgentInputDraft>["composerState"];
   forkDraftSetup?: PendingWorkspaceDraftSetup | null;
+  reuseWorkspace?: WorkspaceDescriptor | null; // PATCH(workspace-reuse)
   ensureWorkspace: (input: {
     cwd: string;
     prompt: string;
@@ -545,48 +551,58 @@ async function createWorkspaceChatAgent(input: CreateChatAgentInput): Promise<Su
     ...(imagePayload.images ? { images: imagePayload.images } : {}),
     attachments: mergedAttachments.length > 0 ? mergedAttachments : undefined,
   };
-  const execute = async (): Promise<AgentSnapshotPayload> => {
-    const { agent } = await ensureWorkspace({
-      cwd,
-      prompt: text,
-      attachments: workspaceNamingAttachments,
-      withInitialAgent: true,
-      agent: initialAgent,
-      onEvent: (snapshot) => {
-        if (!snapshot.workspace || navigated) return;
-        navigated = true;
-        if (!input.isStillOnCreateScreen()) return;
-        const workspace = normalizeWorkspaceDescriptor(snapshot.workspace);
-        getHostRuntimeStore().acceptWorkspaceSnapshots(serverId, [
-          { ...workspace, status: "running" },
-        ]);
-        const initialSetup = buildWorkspaceDraftSetupForCreatedWorkspace({
-          forkDraftSetup: input.forkDraftSetup,
-          workspaceDirectory: workspace.workspaceDirectory,
-          provider,
-          composerState,
-        });
-        delivery.outcome = submitWorkspaceDraft({
-          clearConsumedDraft,
-          draftKey: input.draftKey,
-          draftContextScopeKey: input.draftContextScopeKey,
-          resolveClient: input.resolveClient,
-          isStillOnCreateScreen: input.isStillOnCreateScreen,
-          serverId,
-          clearDraft,
-          draftId: input.draftId,
-          initialSetup,
-          workspaceId: workspace.id,
-          workspaceDirectory: workspace.workspaceDirectory,
-          text,
-          attachments,
-          provider,
-          composerState,
-          supportsForgeSearch: input.supportsForgeSearch,
-          agentCreation,
-        });
-      },
+  // PATCH(workspace-reuse): shared by a creation's workspace_ready event and the reuse path.
+  const openDraftIn = (workspace: WorkspaceDescriptor) => {
+    if (navigated) return;
+    navigated = true;
+    if (!input.isStillOnCreateScreen()) return;
+    getHostRuntimeStore().acceptWorkspaceSnapshots(serverId, [{ ...workspace, status: "running" }]);
+    const initialSetup = buildWorkspaceDraftSetupForCreatedWorkspace({
+      forkDraftSetup: input.forkDraftSetup,
+      workspaceDirectory: workspace.workspaceDirectory,
+      provider,
+      composerState,
     });
+    delivery.outcome = submitWorkspaceDraft({
+      clearConsumedDraft,
+      draftKey: input.draftKey,
+      draftContextScopeKey: input.draftContextScopeKey,
+      resolveClient: input.resolveClient,
+      isStillOnCreateScreen: input.isStillOnCreateScreen,
+      serverId,
+      clearDraft,
+      draftId: input.draftId,
+      initialSetup,
+      workspaceId: workspace.id,
+      workspaceDirectory: workspace.workspaceDirectory,
+      text,
+      attachments,
+      provider,
+      composerState,
+      supportsForgeSearch: input.supportsForgeSearch,
+      agentCreation,
+    });
+  };
+  const execute = async (): Promise<AgentSnapshotPayload> => {
+    // PATCH(workspace-reuse): the checkout is already open, so its workspace takes the agent.
+    const { agent } = input.reuseWorkspace
+      ? await createAgentInOpenWorkspace({
+          client: input.resolveClient(),
+          workspace: input.reuseWorkspace,
+          agent: initialAgent,
+          idempotencyKey: input.draftId ?? generateDraftId(),
+          openDraft: openDraftIn,
+        })
+      : await ensureWorkspace({
+          cwd,
+          prompt: text,
+          attachments: workspaceNamingAttachments,
+          withInitialAgent: true,
+          agent: initialAgent,
+          onEvent: (snapshot) => {
+            if (snapshot.workspace) openDraftIn(normalizeWorkspaceDescriptor(snapshot.workspace));
+          },
+        });
     if (!agent) throw new Error("Workspace creation returned no agent");
     return agent;
   };
@@ -1170,6 +1186,14 @@ export function NewWorkspaceScreen({
     existingWorktrees,
     projectDirectory: selectedSourceDirectory,
   });
+  // PATCH(workspace-reuse)
+  const reuseWorkspace = useOpenWorkspaceForCheckout({
+    serverId: selectedServerId,
+    project: selectedProject,
+    directory: workingDirectory,
+    isolation: effectiveIsolation,
+    canCreateWorktree,
+  });
 
   const {
     branchDetails,
@@ -1406,7 +1430,11 @@ export function NewWorkspaceScreen({
           let outcome: SubmitOutcome = "background";
           await runCreateEmptyWorkspace({
             payload,
-            ensureWorkspace: async (request) => (await ensureWorkspace(request)).workspace,
+            // PATCH(workspace-reuse)
+            ensureWorkspace: preferOpenWorkspace(
+              reuseWorkspace,
+              async (request) => (await ensureWorkspace(request)).workspace,
+            ),
             serverId: selectedServerId,
             navigate: (targetServerId, workspaceId) => {
               if (!isStillOnCreateScreen()) {
@@ -1430,6 +1458,7 @@ export function NewWorkspaceScreen({
           payload,
           composerState,
           forkDraftSetup,
+          reuseWorkspace, // PATCH(workspace-reuse)
           ensureWorkspace,
           serverId: selectedServerId,
           clearDraft: chatDraft.clear,
@@ -1467,6 +1496,7 @@ export function NewWorkspaceScreen({
       isStillOnCreateScreen,
       launchTarget,
       leaveFullscreen,
+      reuseWorkspace, // PATCH(workspace-reuse)
       selectedServerId,
       supportsForgeSearch,
       t,
@@ -1487,7 +1517,11 @@ export function NewWorkspaceScreen({
         prompt: terminalPromptText,
         profile: selectedTerminalProfile,
         profileName: selectedTerminalProfile?.name,
-        ensureWorkspace: async (request) => (await ensureWorkspace(request)).workspace,
+        // PATCH(workspace-reuse)
+        ensureWorkspace: preferOpenWorkspace(
+          reuseWorkspace,
+          async (request) => (await ensureWorkspace(request)).workspace,
+        ),
         createTerminal: async (input) => {
           const connectedClient = withConnectedClient();
           const createdTerminal = await connectedClient.createTerminal(
@@ -1548,6 +1582,7 @@ export function NewWorkspaceScreen({
     isStillOnCreateScreen,
     launchTarget,
     queryClient,
+    reuseWorkspace, // PATCH(workspace-reuse)
     selectedServerId,
     selectedTerminalProfile,
     t,
