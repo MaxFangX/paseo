@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AgentSnapshotPayload } from "@getpaseo/protocol/messages";
+import type { AgentSnapshotPayload, CreateAgentRequestMessage } from "@getpaseo/protocol/messages";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
@@ -18,13 +18,17 @@ import type {
   AgentSessionConfig,
   AgentStreamEvent,
   AgentTimelineItem,
+  ForkConversationInput,
 } from "./agent-sdk-types.js";
 import { AgentStorage } from "./agent-storage.js";
 import type { AgentTimelineRow } from "./agent-timeline-store-types.js";
 import {
   buildAgentForkNativeResponse,
+  createForkedAgent,
   forkAgentNatively,
+  resolveForkedAgentPrompt,
   resolveForkTurnUserMessageId,
+  type CreateForkedAgentDeps,
   type NativeForkDeps,
 } from "./native-fork.js";
 
@@ -124,7 +128,7 @@ function turn(index: number): AgentTimelineItem[] {
 class ForkableSession implements AgentSession {
   readonly provider: AgentProvider = "codex";
   readonly capabilities = CAPABILITIES;
-  readonly forkConversation?: (input: { userMessageId: string }) => Promise<AgentPersistenceHandle>;
+  readonly forkConversation?: (input: ForkConversationInput) => Promise<AgentPersistenceHandle>;
 
   constructor(
     readonly id: string,
@@ -136,7 +140,7 @@ class ForkableSession implements AgentSession {
     }
   }
 
-  private async fork(input: { userMessageId: string }): Promise<AgentPersistenceHandle> {
+  private async fork(input: ForkConversationInput): Promise<AgentPersistenceHandle> {
     this.client.forks.push(input);
     const history = this.client.histories.get(this.id) ?? [];
     const end = history.findIndex(
@@ -186,7 +190,7 @@ class ForkableClient implements AgentClient {
   readonly provider: AgentProvider = "codex";
   readonly capabilities = CAPABILITIES;
   readonly histories = new Map<string, AgentTimelineItem[]>();
-  readonly forks: Array<{ userMessageId: string }> = [];
+  readonly forks: ForkConversationInput[] = [];
 
   constructor(readonly forkable = true) {}
 
@@ -380,5 +384,213 @@ describe("buildAgentForkNativeResponse", () => {
 
     expect(payload.agent).toBeNull();
     expect(payload.error).toMatch(/no longer available/);
+  });
+});
+
+describe("forkAgentNatively into another workspace", () => {
+  test("forks into the target's directory and workspace under the given id", async () => {
+    const { client, manager, source, deps } = await sourceWithTwoTurns();
+    const targetCwd = mkdtempSync(path.join(root, "target-"));
+    const forkedAgentId = randomUUID();
+
+    const forked = await forkAgentNatively({
+      agentId: source.id,
+      boundary: { boundaryMessageId: "msg-1" },
+      deps,
+      target: { workspaceId: "ws-2", config: { provider: "codex", cwd: targetCwd } },
+      forkedAgentId,
+    });
+
+    expect(client.forks).toEqual([{ userMessageId: "user-1", cwd: targetCwd }]);
+    expect(forked).toMatchObject({ id: forkedAgentId, workspaceId: "ws-2", cwd: targetCwd });
+    expect(await timelineItems(manager, forkedAgentId)).toEqual(turn(1));
+  });
+
+  test("declines a target on another provider", async () => {
+    const { client, source, deps } = await sourceWithTwoTurns();
+
+    await expect(
+      forkAgentNatively({
+        agentId: source.id,
+        boundary: { boundaryMessageId: "msg-1" },
+        deps,
+        target: { workspaceId: "ws-2", config: { provider: "claude", cwd: root } },
+      }),
+    ).resolves.toBeNull();
+    expect(client.forks).toEqual([]);
+  });
+});
+
+const chatHistory = {
+  type: "text" as const,
+  mimeType: "text/plain" as const,
+  contextKind: "chat_history",
+  title: "Chat history",
+  text: "<chat-history-summary>...</chat-history-summary>",
+};
+
+describe("resolveForkedAgentPrompt", () => {
+  const logger = createTestLogger();
+
+  test("drops the chat-history attachment the copy already embodies", async () => {
+    await expect(
+      resolveForkedAgentPrompt({
+        request: { initialPrompt: "continue", attachments: [chatHistory] },
+        logger,
+      }),
+    ).resolves.toEqual({ prompt: "continue", uploadedImages: [] });
+  });
+
+  test("keeps other attachments and images", async () => {
+    const image = { data: "aGk=", mimeType: "image/png" };
+    const note = { ...chatHistory, contextKind: "note", title: "Note", text: "keep me" };
+    const resolved = await resolveForkedAgentPrompt({
+      request: { initialPrompt: "look", images: [image], attachments: [chatHistory, note] },
+      logger,
+    });
+    expect(resolved?.prompt).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "text", text: "keep me" }),
+        expect.objectContaining({ type: "image", data: "aGk=" }),
+      ]),
+    );
+    expect(JSON.stringify(resolved?.prompt)).not.toContain("chat-history-summary");
+  });
+
+  test("is null when only the chat history was sent", async () => {
+    await expect(
+      resolveForkedAgentPrompt({
+        request: { initialPrompt: "  ", attachments: [chatHistory] },
+        logger,
+      }),
+    ).resolves.toBeNull();
+    await expect(resolveForkedAgentPrompt({ request: {}, logger })).resolves.toBeNull();
+  });
+});
+
+describe("createForkedAgent", () => {
+  interface CreateHarness {
+    deps: CreateForkedAgentDeps;
+    events: string[];
+    prompts: Array<{ agentId: string; prompt: unknown; clientMessageId: string | undefined }>;
+  }
+
+  function withCreateDeps(
+    fixture: Fixture,
+    options: { directoryExists?: boolean; promptFails?: boolean } = {},
+  ): CreateHarness {
+    const events: string[] = [];
+    const prompts: CreateHarness["prompts"] = [];
+    return {
+      events,
+      prompts,
+      deps: {
+        ...fixture.deps,
+        buildAgentPayload: async (agent) => ({ id: agent.id }) as AgentSnapshotPayload,
+        isDirectory: async () => options.directoryExists ?? true,
+        startInitialPrompt: async ({ agent, prompt, clientMessageId }) => {
+          events.push("prompt");
+          if (options.promptFails) throw new Error("provider refused the prompt");
+          prompts.push({ agentId: agent.id, prompt: prompt.prompt, clientMessageId });
+          return agent;
+        },
+      },
+    };
+  }
+
+  function request(
+    source: ManagedAgent,
+    overrides: Partial<CreateAgentRequestMessage> = {},
+  ): CreateAgentRequestMessage {
+    return {
+      type: "create_agent_request",
+      requestId: "req-1",
+      config: { provider: "codex", cwd: root },
+      workspaceId: "ws-2",
+      labels: {},
+      initialPrompt: "continue",
+      clientMessageId: "draft-1:initial-message",
+      attachments: [chatHistory],
+      forkFrom: { agentId: source.id, boundaryMessageId: "msg-1" },
+      ...overrides,
+    };
+  }
+
+  test("forks into the request's workspace under its id, then prompts without the attachment", async () => {
+    const fixture = await sourceWithTwoTurns();
+    const created = withCreateDeps(fixture);
+    const agentId = randomUUID();
+
+    const result = await createForkedAgent({
+      deps: created.deps,
+      request: request(fixture.source),
+      agentId,
+      onReady: async () => {
+        created.events.push("ready");
+      },
+    });
+
+    expect(result).toEqual({ agent: { id: agentId }, initialPromptStarted: true });
+    expect(fixture.client.forks).toEqual([{ userMessageId: "user-1", cwd: root }]);
+    expect(fixture.manager.getAgent(agentId)?.workspaceId).toBe("ws-2");
+    expect(created.events).toEqual(["ready", "prompt"]);
+    expect(created.prompts).toEqual([
+      { agentId, prompt: "continue", clientMessageId: "draft-1:initial-message" },
+    ]);
+  });
+
+  test("declines a request without a source, a workspace, or an existing directory", async () => {
+    const fixture = await sourceWithTwoTurns();
+    const { source } = fixture;
+
+    await expect(
+      createForkedAgent({
+        deps: withCreateDeps(fixture).deps,
+        request: request(source, { forkFrom: undefined }),
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      createForkedAgent({
+        deps: withCreateDeps(fixture).deps,
+        request: request(source, { workspaceId: undefined }),
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      createForkedAgent({
+        deps: withCreateDeps(fixture, { directoryExists: false }).deps,
+        request: request(source),
+      }),
+    ).resolves.toBeNull();
+    expect(fixture.client.forks).toEqual([]);
+  });
+
+  test("falls back when the fork fails before an agent is registered", async () => {
+    const fixture = await sourceWithTwoTurns();
+    const created = withCreateDeps(fixture);
+
+    await expect(
+      createForkedAgent({
+        deps: created.deps,
+        request: request(fixture.source, {
+          forkFrom: { agentId: fixture.source.id, boundaryMessageId: "msg-gone" },
+        }),
+      }),
+    ).resolves.toBeNull();
+    expect(fixture.manager.listAgents().map((agent) => agent.id)).toEqual([fixture.source.id]);
+    expect(created.prompts).toEqual([]);
+  });
+
+  test("keeps the fork when its first prompt fails", async () => {
+    const fixture = await sourceWithTwoTurns();
+    const agentId = randomUUID();
+
+    const result = await createForkedAgent({
+      deps: withCreateDeps(fixture, { promptFails: true }).deps,
+      request: request(fixture.source),
+      agentId,
+    });
+
+    expect(result).toEqual({ agent: { id: agentId }, initialPromptStarted: false });
+    expect(fixture.manager.getAgent(agentId)).toBeDefined();
   });
 });

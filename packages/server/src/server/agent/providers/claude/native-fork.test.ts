@@ -1,7 +1,11 @@
 // PATCH(native-fork): fork-only module.
-import { describe, expect, test } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, onTestFinished, test } from "vitest";
 
 import { forkClaudeConversation } from "./native-fork.js";
+import { claudeProjectDir } from "./project-dir.js";
 import { FakeClaudeSdk } from "./test-rewind-claude-sdk.js";
 
 const TURN_ANCHORS = [
@@ -24,6 +28,30 @@ describe("forkClaudeConversation", () => {
       }),
     ).resolves.toEqual({ sessionId: "forked-session-7" });
     expect(sdk.recordedForks).toEqual([{ upToMessageId: "assistant-1" }]);
+  });
+
+  test("moves the fork's transcript into the directory it works in", async () => {
+    const configDir = mkdtempSync(path.join(tmpdir(), "claude-fork-move-"));
+    onTestFinished(() => rmSync(configDir, { recursive: true, force: true }));
+    const fromDir = await claudeProjectDir("/tmp/fork-source", { configDir });
+    mkdirSync(fromDir, { recursive: true });
+    // The SDK writes the fork beside the source transcript.
+    writeFileSync(path.join(fromDir, "fork-1.jsonl"), '{"type":"user"}\n');
+    const sdk = new FakeClaudeSdk();
+    sdk.setNextSessionId("fork-1");
+
+    await forkClaudeConversation({
+      sdk,
+      sessionId: "session-1",
+      transcriptPath: path.join(fromDir, "session-1.jsonl"),
+      turnAnchors: TURN_ANCHORS,
+      userMessageId: "user-1",
+      move: { fromDir, toCwd: "/tmp/fork-target", configDir },
+    });
+
+    const toDir = await claudeProjectDir("/tmp/fork-target", { configDir });
+    expect(existsSync(path.join(toDir, "fork-1.jsonl"))).toBe(true);
+    expect(existsSync(path.join(fromDir, "fork-1.jsonl"))).toBe(false);
   });
 
   test("refuses a turn that produced no response", async () => {

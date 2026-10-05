@@ -81,6 +81,7 @@ import type {
   FetchAgentTimelineResponseMessage,
   AgentForkContextResponseMessage,
   AgentForkNativeResponseMessage, // PATCH(native-fork)
+  AgentForkSource, // PATCH(native-fork)
   AgentMoveResponseMessage, // PATCH(agent-move)
   GitSetupOptions,
   CheckoutStatusResponse,
@@ -809,6 +810,7 @@ export interface CreateAgentRequestOptions extends AgentConfigOverrides {
   labels?: Record<string, string>;
   /** Plugin-owned data stored on the agent. Needs a host with `entityMetadata`. */
   metadata?: CreateAgentRequestMessage["metadata"];
+  forkFrom?: AgentForkSource; // PATCH(native-fork)
 }
 
 export interface CreateWorkspaceRequestOptions {
@@ -9484,6 +9486,7 @@ function resolveAgentConfig(options: CreateAgentRequestOptions): AgentSessionCon
     requestId: _requestId,
     labels: _labels,
     metadata: _metadata,
+    forkFrom: _forkFrom, // PATCH(native-fork)
     ...overrides
   } = options;
 

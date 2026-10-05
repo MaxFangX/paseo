@@ -213,6 +213,13 @@ export interface AgentCapabilityFlags {
   supportsActiveTurnSteering?: boolean;
 }
 
+// PATCH(native-fork)
+export interface ForkConversationInput {
+  userMessageId: string;
+  /** Where the fork works; beside the source when omitted. */
+  cwd?: string;
+}
+
 export interface AgentPersistenceHandle {
   provider: AgentProvider;
   sessionId: string;
@@ -943,7 +950,7 @@ export interface AgentSession {
   revertBoth?(input: { messageId: string }): Promise<ConversationRewindResult | void>;
   // PATCH(native-fork): copies the session through the turn opened by `userMessageId` into a
   // new, independently resumable session and returns its persistence handle.
-  forkConversation?(input: { userMessageId: string }): Promise<AgentPersistenceHandle>;
+  forkConversation?(input: ForkConversationInput): Promise<AgentPersistenceHandle>;
   // PATCH(agent-move): relocates provider state that lives beside the session's cwd so the
   // session can be resumed under `cwd`. Providers whose state is cwd-independent omit this.
   moveConversation?(input: { cwd: string }): Promise<void>;

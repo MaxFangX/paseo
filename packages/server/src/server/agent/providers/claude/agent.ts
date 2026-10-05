@@ -149,6 +149,7 @@ import {
   type AgentPermissionResponse,
   type AgentPermissionUpdate,
   type AgentPersistenceHandle,
+  type ForkConversationInput, // PATCH(native-fork)
   type AgentProviderNotice,
   type AgentPromptInput,
   type AgentRunOptions,
@@ -3803,7 +3804,7 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   // PATCH(native-fork): rewind's anchors name the cut, so they load from the transcript first.
-  async forkConversation(input: { userMessageId: string }): Promise<AgentPersistenceHandle> {
+  async forkConversation(input: ForkConversationInput): Promise<AgentPersistenceHandle> {
     await this.ensureHistoryReady();
     const persistence = this.describePersistence();
     const transcriptPath = persistence
@@ -3818,6 +3819,13 @@ class ClaudeAgentSession implements AgentSession {
       transcriptPath,
       turnAnchors: this.rewindTurnAnchors,
       userMessageId: this.resolveClaudeMessageId(input.userMessageId),
+      move: input.cwd
+        ? {
+            fromDir: path.dirname(transcriptPath),
+            toCwd: input.cwd,
+            configDir: claudeConfigDir(this.harnessEnvironment),
+          }
+        : undefined,
     });
     return { ...persistence, sessionId: fork.sessionId, nativeHandle: fork.sessionId };
   }

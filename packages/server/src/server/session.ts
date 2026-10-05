@@ -115,6 +115,7 @@ import {
 } from "./agent/agent-loading.js";
 import {
   sendPromptToAgent,
+  startCreatedAgentInitialPrompt, // PATCH(native-fork)
   waitForAgentRunStartWithTimeout,
   unarchiveAgentState,
 } from "./agent/agent-prompt.js";
@@ -377,7 +378,11 @@ import { resolveWorktreeSourceCwd } from "./workspace-source.js";
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 import { buildAgentSteerOnlyResponse } from "./agent/steer-only.js"; // PATCH(steer-only)
 import { buildAgentMoveResponse } from "./agent/move-agent.js"; // PATCH(agent-move)
-import { buildAgentForkNativeResponse } from "./agent/native-fork.js"; // PATCH(native-fork)
+import {
+  buildAgentForkNativeResponse,
+  createForkedAgent,
+  type NativeForkDeps,
+} from "./agent/native-fork.js"; // PATCH(native-fork)
 
 type ProviderSubagentManagerEvent = Extract<
   AgentManagerEvent,
@@ -5389,6 +5394,36 @@ export class Session {
       }`,
     );
 
+    // PATCH(native-fork): a forkable source yields a fork in place of a fresh agent.
+    const forked = await createForkedAgent({
+      deps: {
+        ...this.nativeForkDeps(),
+        paseoHome: this.paseoHome,
+        buildAgentPayload: (agent) => this.buildAgentPayload(agent),
+        isDirectory: (path) => this.filesystem.isDirectory(path),
+        startInitialPrompt: (start) =>
+          startCreatedAgentInitialPrompt({
+            agentStorage: this.agentStorage,
+            agentManager: this.agentManager,
+            agentId: start.agent.id,
+            snapshot: start.agent,
+            prompt: start.prompt.prompt,
+            uploadedImages: start.prompt.uploadedImages,
+            source: msg.callerAgentId
+              ? { kind: "agent-message", agentId: msg.callerAgentId }
+              : undefined,
+            runOptions: start.clientMessageId
+              ? { clientMessageId: start.clientMessageId }
+              : undefined,
+            logger: this.sessionLogger,
+          }),
+      },
+      request: msg,
+      agentId,
+      onReady: onAgentReady,
+    });
+    if (forked) return forked;
+
     let createdWorktreeForCleanup: CreatePaseoWorktreeWorkflowResult | null = null;
     let createdAgentId: string | null = null;
     try {
@@ -10183,17 +10218,21 @@ export class Session {
     msg: Extract<SessionInboundMessage, { type: "agent.fork_native.request" }>,
   ): Promise<void> {
     const payload = await buildAgentForkNativeResponse(
-      {
-        agentManager: this.agentManager,
-        agentStorage: this.agentStorage,
-        agentUpdates: this.agentUpdates,
-        logger: this.sessionLogger,
-        timelineEpoch: (timeline) => this.wireEpoch(timeline.epoch, timeline.retirementCount),
-        buildAgentPayload: (agent) => this.buildAgentPayload(agent),
-      },
+      { ...this.nativeForkDeps(), buildAgentPayload: (agent) => this.buildAgentPayload(agent) },
       msg,
     );
     this.emit({ type: "agent.fork_native.response", payload });
+  }
+
+  // PATCH(native-fork)
+  private nativeForkDeps(): NativeForkDeps {
+    return {
+      agentManager: this.agentManager,
+      agentStorage: this.agentStorage,
+      agentUpdates: this.agentUpdates,
+      logger: this.sessionLogger,
+      timelineEpoch: (timeline) => this.wireEpoch(timeline.epoch, timeline.retirementCount),
+    };
   }
 
   // PATCH(agent-mark-unread)
