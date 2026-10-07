@@ -439,8 +439,6 @@ export function AnchoredSurface({
     <View
       collapsable={false}
       onLayout={onContentLayout}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
       style={hasBoundedHeight ? styles.boundedContent : undefined}
     >
       {children}
@@ -467,6 +465,9 @@ export function AnchoredSurface({
           nativeID={surfaceNativeID}
           testID={testID}
           dataSet={surfaceDataSet}
+          // PATCH(agent-move): on the surface rather than the content, so a scroll bar is inside it.
+          onPointerEnter={onPointerEnter}
+          onPointerLeave={onPointerLeave}
           style={styles.content}
           frameStyle={frameStyle}
           entering={placed ? nativeContentEntering : undefined}

@@ -20,6 +20,7 @@ import {
 import type { FilePanelOpenWithMenu } from "@/file-panels";
 import type { WorkspaceTabMenuEntry } from "@/screens/workspace/workspace-tab-menu";
 import { MarkAgentUnreadMenuItem } from "@/screens/workspace/mark-agent-unread-menu"; // PATCH(agent-mark-unread)
+import { MoveAgentSubTrigger, useMoveAgentMenuPages } from "@/screens/workspace/move-agent-menu"; // PATCH(agent-move)
 import type { Theme } from "@/styles/theme";
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
@@ -100,6 +101,7 @@ export function MobileTabTrailingAccessory({
   fileMenu?: ReactElement | null;
 }): ReactElement {
   const { t } = useTranslation();
+  const moveAgentPages = useMoveAgentMenuPages(menuEntries, openWith?.pages); // PATCH(agent-move)
   return (
     <DropdownMenu compactMode="sheet">
       <DropdownMenuTrigger
@@ -116,7 +118,7 @@ export function MobileTabTrailingAccessory({
         align="end"
         width={220}
         sheetTitle={presentationLabel}
-        pages={openWith?.pages}
+        pages={moveAgentPages} // PATCH(agent-move): carries openWith's pages too
         testID={menuTestIDBase}
       >
         {menuEntries.map((entry) => {
@@ -129,6 +131,9 @@ export function MobileTabTrailingAccessory({
           }
           if (entry.kind === "mark-unread") {
             return <MarkAgentUnreadMenuItem key={entry.key} entry={entry} />; // PATCH(agent-mark-unread)
+          }
+          if (entry.kind === "move-agent") {
+            return <MoveAgentSubTrigger key={entry.key} entry={entry} />; // PATCH(agent-move)
           }
           return <MobileTabDropdownMenuItem key={entry.key} entry={entry} />;
         })}

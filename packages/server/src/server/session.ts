@@ -376,6 +376,7 @@ import { CreateAgentLifecycleDispatch } from "./agent/create-agent-lifecycle-dis
 import { resolveWorktreeSourceCwd } from "./workspace-source.js";
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 import { buildAgentSteerOnlyResponse } from "./agent/steer-only.js"; // PATCH(steer-only)
+import { buildAgentMoveResponse } from "./agent/move-agent.js"; // PATCH(agent-move)
 
 type ProviderSubagentManagerEvent = Extract<
   AgentManagerEvent,
@@ -3522,6 +3523,8 @@ export class Session {
     switch (msg.type) {
       case "agent.detach.request":
         return this.handleDetachAgentRequest(msg.agentId, msg.requestId);
+      case "agent.move.request": // PATCH(agent-move)
+        return this.handleAgentMoveRequest(msg);
       default:
         return undefined;
     }
@@ -10151,6 +10154,25 @@ export class Session {
           error: resolved.error,
         };
     this.emit({ type: "agent.steer_only.response", payload });
+  }
+
+  // PATCH(agent-move)
+  private async handleAgentMoveRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.move.request" }>,
+  ): Promise<void> {
+    const payload = await buildAgentMoveResponse(
+      {
+        agentManager: this.agentManager,
+        agentStorage: this.agentStorage,
+        agentUpdates: this.agentUpdates,
+        logger: this.sessionLogger,
+        buildAgentPayload: (agent) => this.buildAgentPayload(agent),
+        getWorkspace: (workspaceId) => this.workspaceRegistry.get(workspaceId),
+        isDirectory: (path) => this.filesystem.isDirectory(path),
+      },
+      msg,
+    );
+    this.emit({ type: "agent.move.response", payload });
   }
 
   // PATCH(agent-mark-unread)

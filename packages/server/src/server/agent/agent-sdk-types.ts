@@ -941,6 +941,9 @@ export interface AgentSession {
   revertFiles?(input: { messageId: string }): Promise<void>;
   /** `revertConversation` plus file changes, with the same outcome contract. */
   revertBoth?(input: { messageId: string }): Promise<ConversationRewindResult | void>;
+  // PATCH(agent-move): relocates provider state that lives beside the session's cwd so the
+  // session can be resumed under `cwd`. Providers whose state is cwd-independent omit this.
+  moveConversation?(input: { cwd: string }): Promise<void>;
   /**
    * Out-of-band prompt handler. When non-null, the manager runs the returned
    * handler instead of allocating a turn. The handler emits stream events

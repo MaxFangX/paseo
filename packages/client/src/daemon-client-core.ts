@@ -80,6 +80,7 @@ import type {
   FileWriteResult,
   FetchAgentTimelineResponseMessage,
   AgentForkContextResponseMessage,
+  AgentMoveResponseMessage, // PATCH(agent-move)
   GitSetupOptions,
   CheckoutStatusResponse,
   CheckoutCommit,
@@ -1016,6 +1017,7 @@ type ScheduleUpdatePayload = Extract<
 >["payload"];
 export type FetchAgentTimelinePayload = FetchAgentTimelineResponseMessage["payload"];
 export type AgentForkContextPayload = AgentForkContextResponseMessage["payload"];
+export type AgentMovePayload = AgentMoveResponseMessage["payload"]; // PATCH(agent-move)
 
 export type FetchAgentTimelineDirection = FetchAgentTimelinePayload["direction"];
 export type FetchAgentTimelineProjection = FetchAgentTimelinePayload["projection"];
@@ -3051,6 +3053,17 @@ export class DaemonClientCore {
     return payload.delivery
       ? { delivery: payload.delivery }
       : { delivery: null, reason: payload.reason ?? "the agent was left as it was" };
+  }
+
+  // PATCH(agent-move)
+  async moveAgent(agentId: string, workspaceId: string): Promise<AgentMovePayload> {
+    const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.move.response">({
+      message: { type: "agent.move.request", agentId, workspaceId },
+    });
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    return payload;
   }
 
   // PATCH(agent-mark-unread)

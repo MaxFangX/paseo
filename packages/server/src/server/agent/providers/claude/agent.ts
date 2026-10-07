@@ -112,6 +112,7 @@ import {
 } from "./rewind.js";
 import { normalizeProviderReplayTimestamp } from "../../provider-history-timestamps.js";
 import { claudeConfigDir, claudeProjectDirSync, claudeTranscriptPath } from "./project-dir.js";
+import { moveClaudeTranscript } from "./move-transcript.js"; // PATCH(agent-move)
 import {
   compareWithLatestRelease,
   fetchHomebrewCaskVersion,
@@ -3781,6 +3782,23 @@ class ClaudeAgentSession implements AgentSession {
       this.logger.warn({ err: failure }, "Claude rewound the conversation but failed afterwards");
     }
     return target.cut;
+  }
+
+  // PATCH(agent-move): Paseo reads history from the cwd's project directory, so the transcript
+  // moves with the agent. A session that has not written one yet has nothing to move.
+  async moveConversation(input: { cwd: string }): Promise<void> {
+    const persistence = this.describePersistence();
+    const transcriptPath = persistence
+      ? await this.resolveHistoryPath(persistence.sessionId)
+      : null;
+    if (!persistence || !transcriptPath || !fs.existsSync(transcriptPath)) {
+      return;
+    }
+    await moveClaudeTranscript(persistence.sessionId, {
+      fromDir: path.dirname(transcriptPath),
+      toCwd: input.cwd,
+      configDir: claudeConfigDir(this.harnessEnvironment),
+    });
   }
 
   async revertFiles(input: { messageId: string }): Promise<void> {

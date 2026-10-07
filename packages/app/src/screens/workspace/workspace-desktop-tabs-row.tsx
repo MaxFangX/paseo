@@ -83,6 +83,7 @@ import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { formatCompactTimeAgoAsProse } from "@/utils/time";
 import { WorkspaceNewTabMenuContent } from "@/screens/workspace/workspace-new-tab-menu";
 import { MarkAgentUnreadMenuItem } from "@/screens/workspace/mark-agent-unread-menu"; // PATCH(agent-mark-unread)
+import { MoveAgentSubTrigger, useMoveAgentMenuPages } from "@/screens/workspace/move-agent-menu"; // PATCH(agent-move)
 import {
   paneContentToolbarIconSize,
   paneContentToolbarTrailingPadding,
@@ -892,6 +893,7 @@ function TabChip({
       ),
     [clearTabHover, menuEntries],
   );
+  const moveAgentPages = useMoveAgentMenuPages(tabMenuEntries, openWith.pages); // PATCH(agent-move)
 
   const tabAccessibilityState = useMemo(() => ({ selected: isActive }), [isActive]);
   const testIdentity =
@@ -999,7 +1001,7 @@ function TabChip({
         <ContextMenuContent
           align="start"
           minWidth={DROPDOWN_WIDTH}
-          pages={openWith.pages}
+          pages={moveAgentPages} // PATCH(agent-move): carries openWith.pages too
           testID={contextMenuTestId}
         >
           {tabMenuEntries.map((entry) => {
@@ -1012,6 +1014,9 @@ function TabChip({
             }
             if (entry.kind === "mark-unread") {
               return <MarkAgentUnreadMenuItem key={entry.key} entry={entry} />; // PATCH(agent-mark-unread)
+            }
+            if (entry.kind === "move-agent") {
+              return <MoveAgentSubTrigger key={entry.key} entry={entry} />; // PATCH(agent-move)
             }
             return <TabContextMenuItem key={entry.key} entry={entry} />;
           })}

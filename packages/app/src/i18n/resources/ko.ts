@@ -788,6 +788,9 @@ export const ko: TranslationResources = {
         closeRight: "오른쪽 탭 닫기",
         closeOthers: "다른 탭 닫기",
         moveToMain: "기본 패널로 이동",
+        moveAgent: "워크스페이스로 이동", // PATCH(agent-move)
+        moveAgentEmpty: "다른 워크스페이스가 없습니다", // PATCH(agent-move)
+        moveAgentFailed: "에이전트를 이동하지 못했습니다", // PATCH(agent-move)
         markAgentUnread: "읽지 않음으로 표시", // PATCH(agent-mark-unread)
         markAgentUnreadFailed: "읽지 않음으로 표시하지 못했습니다", // PATCH(agent-mark-unread)
         reloadAgent: "에이전트 다시 로드",

@@ -793,6 +793,9 @@ export const fr: TranslationResources = {
         closeRight: "Fermer les onglets à droite",
         closeOthers: "Fermer les autres onglets",
         moveToMain: "Déplacer vers le panneau principal",
+        moveAgent: "Déplacer vers un espace de travail", // PATCH(agent-move)
+        moveAgentEmpty: "Aucun autre espace de travail", // PATCH(agent-move)
+        moveAgentFailed: "Impossible de déplacer l’agent", // PATCH(agent-move)
         markAgentUnread: "Marquer comme non lu", // PATCH(agent-mark-unread)
         markAgentUnreadFailed: "Échec du marquage comme non lu", // PATCH(agent-mark-unread)
         reloadAgent: "Recharger l’agent",

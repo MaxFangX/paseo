@@ -174,6 +174,12 @@ import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
 import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
+import {
+  moveReloadedSession,
+  refuseRunningMove,
+  reloadedWorkspaceId,
+  type MoveReloadOptions,
+} from "./move-reload.js"; // PATCH(agent-move)
 // PATCH(cache-state)
 import {
   noteResponse,
@@ -2841,7 +2847,7 @@ export class AgentManager {
   reloadAgentSession(
     agentId: string,
     overrides?: Partial<AgentSessionConfig>,
-    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
+    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean } & MoveReloadOptions, // PATCH(agent-move)
   ): Promise<ManagedAgent> {
     return this.trackAgentRegistrationOperation(
       this.runLifecycleMutation(agentId, async () => {
@@ -3437,7 +3443,7 @@ export class AgentManager {
   private reloadSession(
     agentId: string,
     overrides?: Partial<AgentSessionConfig>,
-    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
+    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean } & MoveReloadOptions, // PATCH(agent-move)
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
     return this.launchAgent(agentId, () => this.reopenAgentSession(agentId, overrides, options));
   }
@@ -3465,11 +3471,12 @@ export class AgentManager {
   private async reopenAgentSession(
     agentId: string,
     overrides?: Partial<AgentSessionConfig>,
-    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
+    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean } & MoveReloadOptions, // PATCH(agent-move)
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
     this.assertAcceptingAgentRegistrations();
     let existing = this.requireSessionAgent(agentId);
     if (this.hasInFlightRun(agentId)) {
+      refuseRunningMove(options); // PATCH(agent-move)
       await this.cancelAgentRunBefore(agentId, "reload");
       existing = this.requireSessionAgent(agentId);
     }
@@ -3502,7 +3509,7 @@ export class AgentManager {
       {
         reason: "refresh",
         purpose: "interactive",
-        workspaceId: existing.workspaceId,
+        workspaceId: reloadedWorkspaceId(existing, options), // PATCH(agent-move)
         title: await this.resolveInitialPersistedTitle(agentId, existing.config, null),
         background: existing.background,
         labels: existing.labels,
@@ -3525,6 +3532,7 @@ export class AgentManager {
     try {
       // A persisted thread can have only one writer, even when its turn is idle.
       await this.closeReloadedSession(existing.session, agentId);
+      await moveReloadedSession(existing, overrides); // PATCH(agent-move)
       await this.drainSessionEvents(agentId);
       await this.cancelRunningProviderSubagents(agentId);
       this.clearProviderBackgroundWork(agentId);
@@ -3547,7 +3555,7 @@ export class AgentManager {
         launchedOptions,
         labels: existing.labels,
         metadata: existing.metadata,
-        workspaceId: existing.workspaceId,
+        workspaceId: reloadedWorkspaceId(existing, options), // PATCH(agent-move)
         owner: existing.owner,
         background: existing.background,
         launchEnv: existing.launchEnv,

@@ -787,6 +787,9 @@ export const zhCN: TranslationResources = {
         closeRight: "关闭右侧标签",
         closeOthers: "关闭其他标签",
         moveToMain: "移至主面板",
+        moveAgent: "移动到工作区", // PATCH(agent-move)
+        moveAgentEmpty: "没有其他工作区", // PATCH(agent-move)
+        moveAgentFailed: "移动 Agent 失败", // PATCH(agent-move)
         markAgentUnread: "标记为未读", // PATCH(agent-mark-unread)
         markAgentUnreadFailed: "标记为未读失败", // PATCH(agent-mark-unread)
         reloadAgent: "重新加载 Agent",

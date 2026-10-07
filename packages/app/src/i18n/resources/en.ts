@@ -786,6 +786,9 @@ export const en = {
         closeRight: "Close to the right",
         closeOthers: "Close other tabs",
         moveToMain: "Move to main panel",
+        moveAgent: "Move to workspace", // PATCH(agent-move)
+        moveAgentEmpty: "No other workspaces", // PATCH(agent-move)
+        moveAgentFailed: "Failed to move agent", // PATCH(agent-move)
         markAgentUnread: "Mark as unread", // PATCH(agent-mark-unread)
         markAgentUnreadFailed: "Failed to mark as unread", // PATCH(agent-mark-unread)
         reloadAgent: "Reload agent",
