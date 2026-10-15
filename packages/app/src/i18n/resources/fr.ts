@@ -793,6 +793,8 @@ export const fr: TranslationResources = {
         closeRight: "Fermer les onglets à droite",
         closeOthers: "Fermer les autres onglets",
         moveToMain: "Déplacer vers le panneau principal",
+        markAgentUnread: "Marquer comme non lu", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "Échec du marquage comme non lu", // PATCH(agent-mark-unread)
         reloadAgent: "Recharger l’agent",
         reloadAgentTooltip:
           "Rechargez l’agent pour mettre à jour les skills, les MCP ou l’état de connexion.",

@@ -791,6 +791,8 @@ export const ptBR: TranslationResources = {
         closeRight: "Fechar à direita",
         closeOthers: "Fechar outras abas",
         moveToMain: "Mover para o painel principal",
+        markAgentUnread: "Marcar como não lido", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "Falha ao marcar como não lido", // PATCH(agent-mark-unread)
         reloadAgent: "Recarregar agente",
         reloadAgentTooltip: "Recarregue o agente para atualizar skills, MCPs ou status de login.",
         close: "Fechar",

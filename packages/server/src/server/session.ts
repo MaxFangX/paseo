@@ -3584,6 +3584,8 @@ export class Session {
         return this.handleAgentTimelineSubscription(msg, source);
       case "agent.fork_context.request":
         return this.handleAgentForkContextRequest(msg);
+      case "agent.mark_unread.request": // PATCH(agent-mark-unread)
+        return this.handleAgentMarkUnreadRequest(msg);
       default:
         return undefined;
     }
@@ -10113,6 +10115,24 @@ export class Session {
         source,
       );
     }
+  }
+
+  // PATCH(agent-mark-unread)
+  private async handleAgentMarkUnreadRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.mark_unread.request" }>,
+  ): Promise<void> {
+    const { requestId, agentId } = msg;
+    let error: string | null = null;
+    try {
+      await this.agentManager.markAgentUnread(agentId);
+    } catch (err) {
+      error = getErrorMessage(err);
+      this.sessionLogger.error({ err, agentId }, "Failed to mark agent unread");
+    }
+    this.emit({
+      type: "agent.mark_unread.response",
+      payload: { requestId, agentId, success: error === null, error },
+    });
   }
 
   private async handleAgentForkContextRequest(

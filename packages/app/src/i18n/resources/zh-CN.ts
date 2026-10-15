@@ -787,6 +787,8 @@ export const zhCN: TranslationResources = {
         closeRight: "关闭右侧标签",
         closeOthers: "关闭其他标签",
         moveToMain: "移至主面板",
+        markAgentUnread: "标记为未读", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "标记为未读失败", // PATCH(agent-mark-unread)
         reloadAgent: "重新加载 Agent",
         reloadAgentTooltip: "重新加载 Agent 以更新 skills、MCPs 或登录状态。",
         close: "关闭",

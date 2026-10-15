@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { FilePanelOpenWithMenu } from "@/file-panels";
 import type { WorkspaceTabMenuEntry } from "@/screens/workspace/workspace-tab-menu";
+import { MarkAgentUnreadMenuItem } from "@/screens/workspace/mark-agent-unread-menu"; // PATCH(agent-mark-unread)
 import type { Theme } from "@/styles/theme";
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
@@ -125,6 +126,9 @@ export function MobileTabTrailingAccessory({
           }
           if (entry.kind === "file-panel-open-with") {
             return <Fragment key={entry.key}>{openWith?.trigger}</Fragment>;
+          }
+          if (entry.kind === "mark-unread") {
+            return <MarkAgentUnreadMenuItem key={entry.key} entry={entry} />; // PATCH(agent-mark-unread)
           }
           return <MobileTabDropdownMenuItem key={entry.key} entry={entry} />;
         })}

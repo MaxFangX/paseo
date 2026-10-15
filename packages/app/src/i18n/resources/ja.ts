@@ -792,6 +792,8 @@ export const ja: TranslationResources = {
         closeRight: "右のタブを閉じる",
         closeOthers: "他のタブを閉じる",
         moveToMain: "メインパネルへ移動",
+        markAgentUnread: "未読にする", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "未読にできませんでした", // PATCH(agent-mark-unread)
         reloadAgent: "エージェントを再読み込み",
         reloadAgentTooltip:
           "スキル、MCP、ログイン状態を更新するためにエージェントを再読み込みします。",

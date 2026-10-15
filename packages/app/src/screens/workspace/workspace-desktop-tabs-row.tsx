@@ -82,6 +82,7 @@ import { TrailingActionScrim } from "@/components/ui/trailing-action-scrim";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { formatCompactTimeAgoAsProse } from "@/utils/time";
 import { WorkspaceNewTabMenuContent } from "@/screens/workspace/workspace-new-tab-menu";
+import { MarkAgentUnreadMenuItem } from "@/screens/workspace/mark-agent-unread-menu"; // PATCH(agent-mark-unread)
 import {
   paneContentToolbarIconSize,
   paneContentToolbarTrailingPadding,
@@ -1008,6 +1009,9 @@ function TabChip({
             }
             if (entry.kind === "file-panel-open-with") {
               return <Fragment key={entry.key}>{openWith.trigger}</Fragment>;
+            }
+            if (entry.kind === "mark-unread") {
+              return <MarkAgentUnreadMenuItem key={entry.key} entry={entry} />; // PATCH(agent-mark-unread)
             }
             return <TabContextMenuItem key={entry.key} entry={entry} />;
           })}

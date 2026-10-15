@@ -792,6 +792,8 @@ export const es: TranslationResources = {
         closeRight: "Cerrar pestañas a la derecha",
         closeOthers: "Cerrar otras pestañas",
         moveToMain: "Mover al panel principal",
+        markAgentUnread: "Marcar como no leído", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "No se pudo marcar como no leído", // PATCH(agent-mark-unread)
         reloadAgent: "Recargar agente",
         reloadAgentTooltip:
           "Vuelva a cargar el agente para actualizar habilidades, MCP o estado de inicio de sesión.",

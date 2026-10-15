@@ -68,6 +68,14 @@ export type WorkspaceTabMenuEntry =
       /** Where the file tab's "Open with…" row goes; it renders only for files with several panels. */
       kind: "file-panel-open-with";
       key: string;
+    }
+  // PATCH(agent-mark-unread): rendered by the surfaces; see mark-agent-unread-menu.tsx.
+  | {
+      kind: "mark-unread";
+      key: string;
+      agentId: string;
+      tabId: string;
+      testID: string;
     };
 
 interface BuildWorkspaceTabMenuEntriesInput {
@@ -302,6 +310,14 @@ export function buildWorkspaceTabMenuEntries(
       onSelect: () => {
         void onReloadAgent(agentId);
       },
+    });
+    // PATCH(agent-mark-unread)
+    entries.push({
+      kind: "mark-unread",
+      key: "mark-unread",
+      agentId,
+      tabId: tab.tabId,
+      testID: `${menuTestIDBase}-mark-unread`,
     });
   }
   entries.push({

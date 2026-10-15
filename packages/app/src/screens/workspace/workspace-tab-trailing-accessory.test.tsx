@@ -27,6 +27,11 @@ const { mockTheme } = vi.hoisted(() => ({
   },
 }));
 
+// PATCH(agent-mark-unread): its menu row pulls in the whole menu engine.
+vi.mock("@/screens/workspace/mark-agent-unread-menu", () => ({
+  MarkAgentUnreadMenuItem: () => null,
+}));
+
 vi.mock("react-native-unistyles", () => ({
   StyleSheet: {
     create: (factory: unknown) =>

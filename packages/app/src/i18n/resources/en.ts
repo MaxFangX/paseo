@@ -786,6 +786,8 @@ export const en = {
         closeRight: "Close to the right",
         closeOthers: "Close other tabs",
         moveToMain: "Move to main panel",
+        markAgentUnread: "Mark as unread", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "Failed to mark as unread", // PATCH(agent-mark-unread)
         reloadAgent: "Reload agent",
         reloadAgentTooltip: "Reload agent to update skills, MCPs or login status.",
         close: "Close",

@@ -27,6 +27,7 @@ const INBOUND_PERMISSION = {
   "agent.config.apply.request": ["workspace.write", "hub.execute"],
   "agent.detach.request": "workspace.write",
   "agent.fork_context.request": "workspace.read",
+  "agent.mark_unread.request": "workspace.write", // PATCH(agent-mark-unread)
   "agent.provider_subagents.list.request": "workspace.read",
   "agent.background_work.list.request": "workspace.read",
   "agent.background_work.stop.request": ["workspace.write", "hub.execute"],
@@ -292,6 +293,7 @@ const OUTBOUND_PERMISSION = {
   "agent.config.apply.response": ["workspace.write", "hub.execute"],
   "agent.detach.response": "workspace.write",
   "agent.fork_context.response": "workspace.read",
+  "agent.mark_unread.response": "workspace.write", // PATCH(agent-mark-unread)
   "agent.provider_subagents.list.response": "workspace.read",
   "agent.provider_subagents.timeline.get.response": "workspace.read",
   "agent.provider_subagents.update": "workspace.read",

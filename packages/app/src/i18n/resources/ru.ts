@@ -793,6 +793,8 @@ export const ru: TranslationResources = {
         closeRight: "Закрыть вкладки справа",
         closeOthers: "Закрыть другие вкладки",
         moveToMain: "Переместить на основную панель",
+        markAgentUnread: "Отметить как непрочитанное", // PATCH(agent-mark-unread)
+        markAgentUnreadFailed: "Не удалось отметить как непрочитанное", // PATCH(agent-mark-unread)
         reloadAgent: "Перезагрузить агента",
         reloadAgentTooltip: "Перезагрузите агента, чтобы обновить навыки, MCP или статус входа.",
         close: "Закрыть",
