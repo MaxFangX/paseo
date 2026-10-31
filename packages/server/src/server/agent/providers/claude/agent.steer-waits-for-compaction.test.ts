@@ -114,7 +114,7 @@ test("a steer sent while Claude compacts is accepted and reaches Claude Code", a
       expectedTurnId: turnId,
       clientMessageId: "steer-1",
     }),
-  ).resolves.toEqual({ status: "accepted" });
+  ).resolves.toMatchObject({ status: "accepted" });
   query.finishCompaction();
 
   // How Claude Code then answers it is for the real-provider test; here, the compaction turn
