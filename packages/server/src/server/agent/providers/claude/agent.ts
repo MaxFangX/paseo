@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import { ClaudeResultMeter } from "./metrics.js";
 import { ClaudeRuntimeSafety } from "./runtime-safety.js";
+import { isInterruptNotice, prependInterruptNotice } from "./prompt-notices.js"; // PATCH(neutral-interrupt)
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
 import { assertChangesAreLive, validateProviderOptions } from "../../provider-options.js";
@@ -1020,7 +1021,8 @@ function isClaudeTranscriptNoiseText(value: unknown): boolean {
   return (
     isClaudeInterruptPlaceholderText(value) ||
     isClaudeNoResponsePlaceholderText(value) ||
-    isClaudeLocalCommandStdout(value)
+    isClaudeLocalCommandStdout(value) ||
+    isInterruptNotice(value) // PATCH(neutral-interrupt)
   );
 }
 
@@ -2827,6 +2829,8 @@ class ClaudeAgentSession implements AgentSession {
   private queryStarting = false;
   /** The launch in flight, shared by every caller that asks for a query meanwhile. */
   private queryStart: Promise<Query> | null = null;
+  /** PATCH(neutral-interrupt): an SDK interrupt was sent, so the next prompt corrects its note. */
+  private interruptNoticePending = false;
   private pendingInterruptAbort = false;
   /**
    * Whether Claude's main session is inside one of its own turns: set by system/init and by a
@@ -3008,6 +3012,11 @@ class ClaudeAgentSession implements AgentSession {
     }
 
     const sdkMessage = this.toSdkUserMessage(prompt);
+    // PATCH(neutral-interrupt)
+    if (this.interruptNoticePending) {
+      this.interruptNoticePending = false;
+      prependInterruptNotice(sdkMessage);
+    }
     const sdkUserMessageId =
       typeof sdkMessage.uuid === "string" && sdkMessage.uuid.length > 0 ? sdkMessage.uuid : null;
     this.rememberRewindUserAnchor(sdkUserMessageId);
@@ -5693,6 +5702,7 @@ class ClaudeAgentSession implements AgentSession {
       }
       this.pendingInterruptAbort = true;
     }
+    this.interruptNoticePending = true; // PATCH(neutral-interrupt)
     try {
       await this.awaitWithTimeout(
         queryToInterrupt.interrupt(),
