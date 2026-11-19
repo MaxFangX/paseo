@@ -42,6 +42,9 @@ export interface AgentListItem extends Pick<
   background: boolean;
   labels: Record<string, string>;
   workspaceId: string | null;
+  // PATCH(ls-context-usage): from the agent's last turn, null when the daemon has no usage for it.
+  contextWindowUsedTokens: number | null;
+  contextWindowMaxTokens: number | null;
 }
 
 /** Helper to get relative time string */
@@ -110,6 +113,8 @@ function toListItem(agent: AgentSnapshotPayload): AgentListItem {
     background: agent.background === true,
     labels: agent.labels,
     workspaceId: agent.workspaceId ?? null,
+    contextWindowUsedTokens: agent.lastUsage?.contextWindowUsedTokens ?? null, // PATCH(ls-context-usage)
+    contextWindowMaxTokens: agent.lastUsage?.contextWindowMaxTokens ?? null,
   };
 }
 
