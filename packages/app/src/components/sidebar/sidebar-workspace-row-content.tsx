@@ -54,6 +54,7 @@ import {
   SidebarWorkspaceArchiveButton,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useWorkspaceLabelDefinitions } from "@/workspace-labels";
+import { WorkspaceTitleWithCacheState } from "@/components/cache-state-badge"; // PATCH(cache-state)
 
 const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
@@ -256,13 +257,19 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             {titleEditor ? (
               <View style={styles.workspaceTitleEditorSlot}>{titleEditor}</View>
             ) : (
-              <Text
-                style={titleStyle}
-                numberOfLines={1}
-                testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
+              // PATCH(cache-state)
+              <WorkspaceTitleWithCacheState
+                serverId={workspace.serverId}
+                workspaceId={workspace.workspaceId}
               >
-                {workspaceLabel}
-              </Text>
+                <Text
+                  style={titleStyle}
+                  numberOfLines={1}
+                  testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
+                >
+                  {workspaceLabel}
+                </Text>
+              </WorkspaceTitleWithCacheState>
             )}
             <WorkspaceTitleTrailing
               workspaceKey={workspace.workspaceKey}
