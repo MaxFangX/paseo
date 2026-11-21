@@ -174,6 +174,8 @@ import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
 import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
+// PATCH(cache-state)
+import { noteTurnEnd, restoredLastTurnEndedAt, storedLastTurnEndedAt } from "./cache-state.js";
 
 const RELOAD_SESSION_CLOSE_TIMEOUT_MS = 3_000;
 const INTERRUPT_SESSION_TIMEOUT_MS = 30_000;
@@ -804,6 +806,7 @@ interface ManagedAgentBase {
   historySaveError?: string;
   attention: AttentionState;
   quietTurn?: boolean; // PATCH(quiet-compact): see quiet-turns.ts
+  lastTurnEndedAt?: Date | null; // PATCH(cache-state): see cache-state.ts
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
   unsubscribeSession: (() => void) | null;
@@ -2689,6 +2692,7 @@ export class AgentManager {
             storedRuntimeInfo: record.runtimeInfo,
           }
         : {}),
+      lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
       workspaceId,
       launchEnv,
       persistence:
@@ -3529,6 +3533,7 @@ export class AgentManager {
         createdAt: existing.createdAt,
         updatedAt: existing.updatedAt,
         lastUserMessageAt: existing.lastUserMessageAt,
+        lastTurnEndedAt: existing.lastTurnEndedAt, // PATCH(cache-state)
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
         lastError: preservedLastError,
@@ -4171,6 +4176,7 @@ export class AgentManager {
         unsubscribeSession: null,
         persistence: record.persistence ?? null,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
+        lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
         lastUsage: undefined,
         sessionMetrics: record.sessionMetrics,
         lastError: record.lastError ?? undefined,
@@ -5693,6 +5699,7 @@ export class AgentManager {
     fromHistory = false,
   ): ActiveTurnTerminalDisposition {
     if (fromHistory) return "stale";
+    noteTurnEnd(agent); // PATCH(cache-state): every live turn end passes here
     if (!agent.activeTurnId) return "untracked";
     if (turnId && agent.activeTurnId !== turnId) return "stale";
     agent.activeTurnId = null;
@@ -6969,6 +6976,7 @@ export class AgentManager {
       createdAt?: Date;
       updatedAt?: Date;
       lastUserMessageAt?: Date | null;
+      lastTurnEndedAt?: Date | null; // PATCH(cache-state)
       labels?: Record<string, string>;
       metadata?: AgentMetadata;
       providerHistory?: readonly TimelineEntry[];
@@ -7302,6 +7310,7 @@ export class AgentManager {
           createdAt?: Date;
           updatedAt?: Date;
           lastUserMessageAt?: Date | null;
+          lastTurnEndedAt?: Date | null; // PATCH(cache-state)
           labels?: Record<string, string>;
           metadata?: AgentMetadata;
           lastUsage?: AgentUsage;
@@ -7354,6 +7363,7 @@ export class AgentManager {
         config,
       ),
       lastUserMessageAt: options?.lastUserMessageAt ?? null,
+      lastTurnEndedAt: restoredLastTurnEndedAt(options), // PATCH(cache-state)
       lastUsage: options?.lastUsage,
       sessionMetrics: options?.sessionMetrics,
       lastError: options?.lastError,

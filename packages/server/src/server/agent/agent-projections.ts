@@ -29,6 +29,7 @@ import {
   resolveStoredAgentUpdatedAt,
   toAgentPersistenceHandle,
 } from "../persistence-hooks.js";
+import { lastTurnEndedAtIso } from "./cache-state.js"; // PATCH(cache-state)
 export type { ManagedAgent };
 
 interface ProjectionOptions {
@@ -94,6 +95,7 @@ export function toStoredAgentRecord(
     updatedAt: agent.updatedAt.toISOString(),
     lastActivityAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
+    lastTurnEndedAt: lastTurnEndedAtIso(agent), // PATCH(cache-state)
     title: options?.title ?? null,
     labels: agent.labels,
     metadata: agent.metadata,
@@ -171,6 +173,7 @@ export function toAgentPayload(
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
+    lastTurnEndedAt: lastTurnEndedAtIso(agent), // PATCH(cache-state)
     ...projectAgentStatusAndTurn(agent),
     capabilities: projectCapabilities(agent),
     currentModeId: agent.currentModeId,
@@ -342,6 +345,7 @@ export function buildStoredAgentPayload(
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
+    lastTurnEndedAt: record.lastTurnEndedAt, // PATCH(cache-state)
     status: record.lastStatus,
     ...visibleStoredActivity(record, { backgroundWork, waitingOn }),
     capabilities: defaultCapabilities,
