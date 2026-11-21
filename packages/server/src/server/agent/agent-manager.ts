@@ -173,6 +173,7 @@ import {
 import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
+import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
 
 const RELOAD_SESSION_CLOSE_TIMEOUT_MS = 3_000;
 const INTERRUPT_SESSION_TIMEOUT_MS = 30_000;
@@ -802,6 +803,7 @@ interface ManagedAgentBase {
    */
   historySaveError?: string;
   attention: AttentionState;
+  quietTurn?: boolean; // PATCH(quiet-compact): see quiet-turns.ts
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
   unsubscribeSession: (() => void) | null;
@@ -5402,7 +5404,8 @@ export class AgentManager {
       const turnStartedAt = new Date();
       agent.activeForegroundTurnId = turnId;
       this.openActiveTurn(agent, turnId, turnStartedAt);
-      agent.attention = { requiresAttention: false };
+      // PATCH(quiet-compact): a compaction leaves an unread agent unread.
+      if (!noteTurnStart(agent, prompt)) agent.attention = { requiresAttention: false };
       agent.lifecycle = "running";
       this.touchUpdatedAt(agent);
       const submittedPromptReady = this.publishAcceptedForegroundStart({
@@ -8294,6 +8297,7 @@ export class AgentManager {
       return;
     }
     this.runs.trackAutonomousRun(agent.id, eventTurnId ?? null);
+    noteTurnStart(agent, null); // PATCH(quiet-compact)
     if (eventTurnId) {
       this.openActiveTurn(agent, eventTurnId, new Date());
     }
@@ -8787,6 +8791,11 @@ export class AgentManager {
 
     if (previousStatus !== "error" && currentStatus === "error") {
       this.raiseErrorAttention(agent);
+      return;
+    }
+
+    // PATCH(quiet-compact): the end of a compaction leaves a read agent read.
+    if (currentStatus === "idle" && agent.quietTurn) {
       return;
     }
 

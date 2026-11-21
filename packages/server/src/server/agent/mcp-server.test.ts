@@ -5945,6 +5945,36 @@ describe("finish notifications for a child that ends its turn with work pending"
     }
   });
 
+  // PATCH(quiet-compact)
+  it("sends no notice when a followed child's compaction ends", async () => {
+    const { workdir, storage, agentManager, server, createChild, parentPrompts } = await setup();
+    try {
+      const child = await createChild(server, "Builder");
+      child.session.pendingWakeup = true;
+      child.session.publishBackgroundWork([{ id: "build", description: "npm run build" }]);
+      child.session.finishTurn("WAITING for the build");
+      await vi.waitFor(() => expect(parentPrompts()).toHaveLength(1));
+
+      const compaction = agentManager.runAgent(child.id, "/compact");
+      await vi.waitFor(() => expect(agentManager.getAgent(child.id)?.lifecycle).toBe("running"));
+      child.session.finishTurn("Compacted");
+      await compaction;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(parentPrompts()).toHaveLength(1);
+
+      // The child's own turns are still reported.
+      child.session.publishBackgroundWork([]);
+      child.session.startAutonomousTurn();
+      await vi.waitFor(() => expect(agentManager.getAgent(child.id)?.lifecycle).toBe("running"));
+      child.session.pendingWakeup = false;
+      child.session.finishTurn("FINAL: build passed");
+      await vi.waitFor(() => expect(parentPrompts()).toHaveLength(2));
+      expect(parentPrompts()[1]).toContain("FINAL: build passed");
+    } finally {
+      await removeAgentStateDir(agentManager, storage, workdir);
+    }
+  });
+
   it("a heartbeat does not hold the child's finish notification", async () => {
     const { workdir, storage, agentManager, server, createChild, parentPrompts } = await setup();
     try {
