@@ -6181,6 +6181,8 @@ export const SendAgentMessageResponseMessageSchema = z.object({
     activeTurnBehavior: AgentActiveTurnBehaviorSchema.optional(),
     /** What happens to a queued agent message, and how the sender can change it. */
     guidance: z.string().optional(),
+    // PATCH(cold-send): a note for the sender, e.g. that the prompt wakes a cold agent.
+    notice: z.string().optional(),
     error: z.string().nullable(),
   }),
 });

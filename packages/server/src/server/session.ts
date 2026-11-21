@@ -374,6 +374,7 @@ import {
 import { runGitCommand } from "../utils/run-git-command.js";
 import { CreateAgentLifecycleDispatch } from "./agent/create-agent-lifecycle-dispatch.js";
 import { resolveWorktreeSourceCwd } from "./workspace-source.js";
+import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 
 type ProviderSubagentManagerEvent = Extract<
   AgentManagerEvent,
@@ -10476,6 +10477,7 @@ export class Session {
 
     try {
       const agentId = resolved.agentId;
+      const coldSend = coldSendNotice(this.agentManager.getAgent(agentId)); // PATCH(cold-send)
 
       const { prompt, uploadedImages } = await resolveAgentPrompt({
         paseoHome: this.paseoHome,
@@ -10605,6 +10607,7 @@ export class Session {
                 guidance: queuedReceipt.guidance,
               }
             : {}),
+          ...coldSend, // PATCH(cold-send)
           error: null,
         },
       });

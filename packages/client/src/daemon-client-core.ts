@@ -723,6 +723,7 @@ export interface AgentMessageReceipt {
   activeTurnBehavior?: AgentActiveTurnBehavior;
   guidance?: string;
   messageId?: string;
+  notice?: string; // PATCH(cold-send): e.g. that the prompt woke a cold agent
 }
 
 export interface SendMessageOptions {
@@ -5016,6 +5017,7 @@ export class DaemonClientCore {
       ...(payload.activeTurnBehavior ? { activeTurnBehavior: payload.activeTurnBehavior } : {}),
       ...(payload.guidance ? { guidance: payload.guidance } : {}),
       ...(payload.messageId ? { messageId: payload.messageId } : {}),
+      ...(payload.notice ? { notice: payload.notice } : {}), // PATCH(cold-send)
     };
   }
 

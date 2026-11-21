@@ -7846,3 +7846,65 @@ describe("session agent_update and agent_stream ordering", () => {
     }
   });
 });
+
+// PATCH(cold-send)
+describe("send to a cold Claude agent", () => {
+  test.each([
+    { minutesSinceAnswer: 120, notice: expect.stringContaining("cold with a 412K context") },
+    { minutesSinceAnswer: 30, notice: undefined },
+  ])(
+    "notes only a cold cache in the response ($minutesSinceAnswer minutes after the last answer)",
+    async ({ minutesSinceAnswer, notice }) => {
+      const receiptDir = mkdtempSync(join(tmpdir(), "paseo-session-cold-send-"));
+      const agentMessages = createAgentMessageDelivery({
+        store: createMemoryAgentMessageQueueStore(),
+        paseoHome: receiptDir,
+        isRunning: () => false,
+        canSteer: () => true,
+        subscribe: () => () => {},
+        dispatch: async () => "turn_started",
+        onError: (error) => {
+          throw error;
+        },
+      });
+      const agent = {
+        id: "cold-agent",
+        provider: "claude",
+        lifecycle: "idle",
+        config: { title: null },
+        lastResponseAt: new Date(Date.now() - minutesSinceAnswer * 60_000),
+        lastUsage: { contextWindowUsedTokens: 412_000 },
+      };
+      const messages: SessionOutboundMessage[] = [];
+      const session = createSessionForTest({
+        messages,
+        agentMessages,
+        paseoHome: receiptDir,
+        agentManager: {
+          waitForAgentClose: async () => undefined,
+          getAgent: (id: string) => (id === agent.id ? (agent as never) : undefined),
+        },
+        agentStorage: {
+          get: async () => ({ id: agent.id, title: "Cold", lastUserMessageAt: null }) as never,
+        },
+      });
+
+      try {
+        await session.handleMessage({
+          type: "send_agent_message_request",
+          requestId: "send-1",
+          agentId: agent.id,
+          text: "Unrelated work",
+          activeTurnBehavior: "queue",
+        });
+
+        const response = findByType(messages, "send_agent_message_response");
+        expect(response?.payload).toMatchObject({ accepted: true, error: null });
+        expect(response?.payload.notice).toEqual(notice);
+      } finally {
+        await agentMessages.close();
+        rmSync(receiptDir, { recursive: true, force: true });
+      }
+    },
+  );
+});

@@ -11,6 +11,7 @@ import type {
 } from "../../output/index.js";
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
+import { reportSendNotice } from "./send-notice.js"; // PATCH(cold-send)
 
 /** Result type for agent send command */
 export interface AgentSendResult {
@@ -19,6 +20,7 @@ export interface AgentSendResult {
   /** What the host applied to an agent's message with a running turn. */
   activeTurnBehavior?: AgentActiveTurnBehavior;
   message: string;
+  notice?: string; // PATCH(cold-send): see send-notice.ts
 }
 
 /** Schema for agent send output */
@@ -225,6 +227,7 @@ export async function runSendCommand(
       sourceAgentId,
       activeTurnBehavior: options.behavior,
     });
+    const notice = reportSendNotice(receipt.notice, options); // PATCH(cold-send)
 
     // If --no-wait, return immediately
     if (options.wait === false) {
@@ -232,7 +235,7 @@ export async function runSendCommand(
 
       return {
         type: "single",
-        data: buildNoWaitResult(agentIdArg, receipt),
+        data: { ...buildNoWaitResult(agentIdArg, receipt), ...notice }, // PATCH(cold-send)
         schema: agentSendSchema,
       };
     }
@@ -242,7 +245,7 @@ export async function runSendCommand(
 
     return {
       type: "single",
-      data: buildSendResult(agentIdArg, state),
+      data: { ...buildSendResult(agentIdArg, state), ...notice }, // PATCH(cold-send)
       schema: agentSendSchema,
     };
   } catch (err) {

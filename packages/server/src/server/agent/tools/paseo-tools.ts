@@ -152,6 +152,7 @@ import {
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { isPaseoToolEnabled } from "../paseo-tool-policy.js";
 import { createAgentCallerPolicy } from "../agent-caller-policy.js";
+import { addColdSendGuidance } from "../cold-send.js"; // PATCH(cold-send)
 
 export interface PaseoToolHostDependencies {
   resolveTargetUsageReports?: (
@@ -2577,6 +2578,7 @@ function createToolCatalog(
       return response;
     },
   );
+  addColdSendGuidance(localHostOperations, (id) => agentManager.getAgent(id)); // PATCH(cold-send)
 
   // Match the WebSocket snapshot: idle agents can still own background work.
   function projectLiveAgent(agent: ManagedAgent) {
