@@ -507,7 +507,8 @@ async function discoverProfile({
   }
 }
 
-function claudeKeychainRoute(lookup: ClaudeCredentialLookup) {
+// PATCH(usage-spend-share): exported to map a Keychain login back to its Claude home.
+export function claudeKeychainRoute(lookup: ClaudeCredentialLookup) {
   const env = lookup.env ?? process.env;
   const secureStorageDir = env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
   // CLAUDE_SECURESTORAGE_CONFIG_DIR short-circuits CLAUDE_CONFIG_DIR for macOS Keychain naming:
