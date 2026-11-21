@@ -16,6 +16,7 @@ import {
   type UsageReport,
 } from "@getpaseo/protocol/messages";
 import { selectProviderUsageEnv } from "./provider-env.js";
+import { withRunOut, withRunOuts } from "./run-out.js"; // PATCH(usage-run-out)
 
 export interface UsageSource {
   id: string;
@@ -1570,7 +1571,7 @@ export class UsageSourceRegistry {
     const loginErrors: NonNullable<UsageReportEntry["loginErrors"]> = [];
     for (const [index, login] of known.logins.entries()) {
       const report = await attempts[index]!;
-      if (report.status === "available") return { report };
+      if (report.status === "available") return { report: withRunOuts(report, this.now()) }; // PATCH(usage-run-out)
       loginErrors.push({ harness: login.harness, report });
     }
     // COMPAT(usageLoginErrors): added in v0.11.0, remove after 2027-04-05 once app floor >= v0.11.0.
@@ -1712,13 +1713,14 @@ function mergeObservedReport(
     if (!update || update.usedPct == null) return window;
     matched = true;
     const { runsOutAt: _runsOutAt, shortfallPct: _shortfallPct, ...rest } = window;
-    return {
+    // PATCH(usage-run-out): project the new reading again.
+    return withRunOut({
       ...rest,
       usedPct: update.usedPct,
       remainingPct: update.remainingPct ?? Math.max(0, 100 - update.usedPct),
       resetsAt: update.resetsAt ?? window.resetsAt ?? null,
       tone: update.tone ?? toneFromUsedPct(update.usedPct),
-    };
+    });
   });
   let balances = report.balances;
   if (observation.balances?.length) {
