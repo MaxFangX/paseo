@@ -84,6 +84,7 @@ import {
 } from "@/composer/agent-controls";
 import { ContextWindowMeter } from "@/components/context-window-meter";
 import { AgentCacheStateBadge } from "@/components/cache-state-badge"; // PATCH(cache-state)
+import { ColdSendWarning } from "@/composer/cold-send-warning"; // PATCH(cold-send)
 import { useImageAttachmentPicker } from "@/hooks/use-image-attachment-picker";
 import {
   selectAgentOptimisticSteerContext,
@@ -2684,6 +2685,10 @@ function ComposerContentImpl({
             ) : null}
             {isFullscreen ? null : stagedSwitchBannerNode}
             {!isFullscreen && sendErrorNode}
+            {/* PATCH(cold-send) */}
+            {isFullscreen ? null : (
+              <ColdSendWarning serverId={serverId} agentId={agentId} onSend={submitMessage} />
+            )}
 
             <ComposerInputCap fullscreen={isFullscreen}>
               <ComposerAutocompleteBinding
