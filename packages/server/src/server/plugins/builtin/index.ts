@@ -14,6 +14,7 @@ export const builtinPlugins = [
   "grok-usage-source",
   "hermes-provider",
   "hoplite-provider",
+  "idle-compaction", // PATCH(idle-compaction)
   "kimi-usage-source",
   "minimax-usage-source",
   "muse-provider",
