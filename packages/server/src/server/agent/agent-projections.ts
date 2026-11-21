@@ -97,6 +97,7 @@ export function toStoredAgentRecord(
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     lastTurnEndedAt: lastTurnEndedAtIso(agent), // PATCH(cache-state)
     lastResponseAt: lastResponseAtIso(agent), // PATCH(cache-state)
+    lastUsage: sanitizeUsage(agent.lastUsage), // PATCH(cache-state)
     title: options?.title ?? null,
     labels: agent.labels,
     metadata: agent.metadata,
@@ -349,6 +350,7 @@ export function buildStoredAgentPayload(
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     lastTurnEndedAt: record.lastTurnEndedAt, // PATCH(cache-state)
     lastResponseAt: record.lastResponseAt, // PATCH(cache-state)
+    lastUsage: record.lastUsage, // PATCH(cache-state)
     status: record.lastStatus,
     ...visibleStoredActivity(record, { backgroundWork, waitingOn }),
     capabilities: defaultCapabilities,

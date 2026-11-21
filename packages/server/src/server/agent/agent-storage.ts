@@ -17,6 +17,7 @@ import type { AgentSessionConfig } from "./agent-sdk-types.js";
 import { AgentOwnerSchema, daemonExecutionKey, type DaemonAgentOwner } from "./agent-owner.js";
 import { controlsFromFeatures } from "@getpaseo/protocol/option-controls";
 import { foldFeatureValues } from "./option-controls.js";
+import { STORED_USAGE_SCHEMA } from "./cache-state.js"; // PATCH(cache-state)
 
 const SERIALIZABLE_CONFIG_SCHEMA = z
   .object({
@@ -66,6 +67,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   lastUserMessageAt: z.string().nullable().optional(),
   lastTurnEndedAt: z.string().nullable().optional(), // PATCH(cache-state)
   lastResponseAt: z.string().nullable().optional(), // PATCH(cache-state)
+  lastUsage: STORED_USAGE_SCHEMA.optional(), // PATCH(cache-state)
   title: z.string().nullable().optional(),
   labels: z.record(z.string(), z.string()).default({}),
   metadata: z.record(z.string(), z.custom<JsonValue>()).default({}),

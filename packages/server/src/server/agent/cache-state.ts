@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AgentUsage } from "./agent-sdk-types.js";
 import type { StoredAgentRecord } from "./agent-storage.js";
 
@@ -5,7 +6,19 @@ import type { StoredAgentRecord } from "./agent-storage.js";
 // next request re-writes the agent's whole context at the cache-write price. The last time the
 // provider answered a request is when the agent last wrote the cache, so clients can tell a warm
 // agent from a cold one. A turn's end is not: Claude Code ends a turn refused for a usage limit
-// though nothing reached the model.
+// though nothing reached the model. Its last usage is stored too: the context does not change
+// between turns, and most agents are cold right after a daemon restart, when they would otherwise
+// have no size to show.
+
+/** An agent's last usage, as stored with its record. */
+export const STORED_USAGE_SCHEMA: z.ZodType<AgentUsage> = z.object({
+  inputTokens: z.number().optional(),
+  cachedInputTokens: z.number().optional(),
+  outputTokens: z.number().optional(),
+  totalCostUsd: z.number().optional(),
+  contextWindowMaxTokens: z.number().optional(),
+  contextWindowUsedTokens: z.number().optional(),
+});
 
 /** Set on a ManagedAgent when a live turn ends; absent until the agent's first turn ends. */
 export interface TurnEndState {
@@ -62,6 +75,10 @@ export function storedLastTurnEndedAt(record: StoredAgentRecord | null): Date | 
 
 export function storedLastResponseAt(record: StoredAgentRecord | null): Date | null {
   return record?.lastResponseAt ? new Date(record.lastResponseAt) : null;
+}
+
+export function storedLastUsage(record: StoredAgentRecord | null): AgentUsage | undefined {
+  return record?.lastUsage;
 }
 
 /** Undefined, rather than null, when unknown: records and snapshots omit the field. */

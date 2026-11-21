@@ -9,6 +9,7 @@ import {
   noteTurnEnd,
   storedLastResponseAt,
   storedLastTurnEndedAt,
+  storedLastUsage,
 } from "./cache-state.js";
 
 const ENDED_AT = "2026-11-20T12:00:00.000Z";
@@ -81,9 +82,14 @@ describe("cache state", () => {
 
     expect(storedLastTurnEndedAt(record)).toBeNull();
     expect(storedLastResponseAt(record)).toBeNull();
+    expect(storedLastUsage(record)).toBeUndefined();
     expect(
       buildStoredAgentPayload(record, ["claude"], (_provider, own) => own ?? {}),
-    ).toMatchObject({ lastTurnEndedAt: undefined, lastResponseAt: undefined });
+    ).toMatchObject({
+      lastTurnEndedAt: undefined,
+      lastResponseAt: undefined,
+      lastUsage: undefined,
+    });
   });
 
   it("reads stored times", () => {
@@ -94,5 +100,15 @@ describe("cache state", () => {
     expect(
       buildStoredAgentPayload(record, ["claude"], (_provider, own) => own ?? {}),
     ).toMatchObject({ lastTurnEndedAt: ENDED_AT, lastResponseAt: RESPONDED_AT });
+  });
+
+  it("reads stored usage", () => {
+    const usage = { contextWindowUsedTokens: 412_000, contextWindowMaxTokens: 1_000_000 };
+    const record = storedRecord({ lastUsage: usage });
+
+    expect(storedLastUsage(record)).toEqual(usage);
+    expect(
+      buildStoredAgentPayload(record, ["claude"], (_provider, own) => own ?? {}).lastUsage,
+    ).toEqual(usage);
   });
 });

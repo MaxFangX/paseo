@@ -182,6 +182,7 @@ import {
   restoredLastTurnEndedAt,
   storedLastResponseAt,
   storedLastTurnEndedAt,
+  storedLastUsage,
 } from "./cache-state.js";
 
 const RELOAD_SESSION_CLOSE_TIMEOUT_MS = 3_000;
@@ -2702,6 +2703,7 @@ export class AgentManager {
         : {}),
       lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
       lastResponseAt: storedLastResponseAt(record), // PATCH(cache-state)
+      lastUsage: storedLastUsage(record), // PATCH(cache-state)
       workspaceId,
       launchEnv,
       persistence:
@@ -4188,7 +4190,7 @@ export class AgentManager {
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
         lastResponseAt: storedLastResponseAt(record), // PATCH(cache-state)
-        lastUsage: undefined,
+        lastUsage: storedLastUsage(record), // PATCH(cache-state): was undefined
         sessionMetrics: record.sessionMetrics,
         lastError: record.lastError ?? undefined,
         attention,
