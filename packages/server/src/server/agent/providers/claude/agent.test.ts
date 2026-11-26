@@ -1223,7 +1223,8 @@ describe("ClaudeAgentSession features", () => {
       const events: AgentStreamEvent[] = [];
       session.subscribe((event) => events.push(event));
       try {
-        await session.setModel?.("claude-sonnet-4-6");
+        // PATCH(lazy-model-switch): a model switch no longer launches a process.
+        await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
         expect(launches).toHaveLength(1);
         expect(launches[0]?.options.mcpServers).toBeUndefined();
         expect(launches[0]?.options.mcpServersDelivery).toBeUndefined();
@@ -1277,7 +1278,8 @@ describe("ClaudeAgentSession features", () => {
     const events: AgentStreamEvent[] = [];
     existing.subscribe((event) => events.push(event));
     try {
-      await existing.setModel?.("claude-sonnet-4-6");
+      // PATCH(lazy-model-switch): a model switch no longer launches a process.
+      await (existing as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
       expect(launches).toHaveLength(1);
       expect(launches[0]?.options.mcpServersDelivery).toBeUndefined();
       expect(
@@ -1300,9 +1302,10 @@ describe("ClaudeAgentSession features", () => {
       version = "2.1.326";
       const fresh = await client.createSession(config, { paseoTools });
       try {
-        await fresh.setModel?.("claude-sonnet-4-6");
+        // PATCH(lazy-model-switch): a model switch no longer launches a process.
+        await (fresh as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
         await existing.setThinkingOption?.("low");
-        await existing.setModel?.("claude-sonnet-4-6");
+        await (existing as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
 
         expect(launches.slice(-2).map(({ options }) => options.mcpServersDelivery)).toEqual([
           "initialize",
@@ -1424,7 +1427,8 @@ describe("ClaudeAgentSession features", () => {
     );
     resolveVersion.mockClear();
     try {
-      await session.setModel?.("claude-sonnet-4-6");
+      // PATCH(lazy-model-switch): a model switch no longer launches a process.
+      await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
       expect(resolveVersion).not.toHaveBeenCalled();
       expect(launches).toHaveLength(1);
       expect(launches[0]?.options.mcpServersDelivery).toBeUndefined();
@@ -2528,6 +2532,8 @@ describe("ClaudeAgentSession features", () => {
     });
     const events: AgentStreamEvent[] = [];
     session.subscribe((event) => events.push(event));
+    // PATCH(lazy-model-switch): only a running process is told of the switch.
+    await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
 
     await session.setModel?.("claude-fable-5");
 

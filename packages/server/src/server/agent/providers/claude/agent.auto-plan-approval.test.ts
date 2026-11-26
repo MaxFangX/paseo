@@ -112,7 +112,8 @@ async function createBypassSession() {
   });
   const events: AgentStreamEvent[] = [];
   session.subscribe((event) => events.push(event));
-  await session.setMode("bypassPermissions");
+  // PATCH(lazy-model-switch): re-applying the launch mode no longer launches a process.
+  await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
   if (!requestPermission) throw new Error("SDK permission callback was not installed");
   return { session, events, requestPermission };
 }

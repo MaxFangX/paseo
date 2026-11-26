@@ -3233,9 +3233,13 @@ class ClaudeAgentSession implements AgentSession {
     const normalized = isPermissionMode(modeId) ? modeId : "default";
     const previousMode = this.currentMode;
     const previousQuery = this.query;
-    const activeQuery = await this.ensureQuery(normalized);
+    // PATCH(lazy-model-switch): with no process, re-applying the launch mode starts none.
+    const activeQuery =
+      this.query || this.queryStart || normalized !== this.currentMode
+        ? await this.ensureQuery(normalized)
+        : null;
     try {
-      await activeQuery.setPermissionMode(normalized);
+      await activeQuery?.setPermissionMode(normalized);
     } catch (error) {
       // The query was launched in the rejected mode; relaunch in the current mode next time.
       if (activeQuery !== previousQuery) this.queryRestartNeeded = true;
@@ -3254,10 +3258,12 @@ class ClaudeAgentSession implements AgentSession {
   async setModel(modelId: string | null): Promise<{ model: string | null }> {
     const normalizedModelId =
       typeof modelId === "string" && modelId.trim().length > 0 ? modelId.trim() : null;
-    const activeQuery = await this.ensureQuery();
+    // PATCH(lazy-model-switch): with no process, the next launch takes the model from the config.
+    // Claude Code checks a switched model against the API, but not the model it launches with.
+    const activeQuery = this.query || this.queryStart ? await this.ensureQuery() : null;
     const previousUltracode = this.resolveUltracodeSetting();
     try {
-      await activeQuery.setModel(normalizedModelId ?? undefined);
+      await activeQuery?.setModel(normalizedModelId ?? undefined);
     } catch (error) {
       throw normalizeClaudeSdkError(error);
     }
@@ -3265,11 +3271,11 @@ class ClaudeAgentSession implements AgentSession {
     this.reconcileThinkingOptionForModel(normalizedModelId);
     const ultracode = this.resolveUltracodeSetting();
     if (previousUltracode !== ultracode && this.config.providerOptions.ultracode !== undefined) {
-      await activeQuery.applyFlagSettings({ ultracode: ultracode ?? false });
+      await activeQuery?.applyFlagSettings({ ultracode: ultracode ?? false });
     }
     if (this.config.providerOptions.fast_mode) {
       const supported = claudeModelSupportsFastMode(this.config.model);
-      await activeQuery.applyFlagSettings({ fastMode: supported });
+      await activeQuery?.applyFlagSettings({ fastMode: supported });
       if (!supported) {
         // Fast cannot run on this model. Reporting it off rather than removed keeps a
         // `config.json` default of `fast_mode: true` from filling it back in.
