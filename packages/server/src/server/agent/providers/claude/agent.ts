@@ -2816,9 +2816,11 @@ class ClaudeAgentSession implements AgentSession {
     assertClaudeModeCanRun(normalized, this.harnessEnvironment);
     const previousMode = this.currentMode;
     const previousQuery = this.query;
-    const activeQuery = await this.ensureQuery(normalized);
+    // PATCH(lazy-model-switch): with no process, re-applying the launch mode starts none.
+    const activeQuery =
+      this.query || normalized !== this.currentMode ? await this.ensureQuery(normalized) : null;
     try {
-      await activeQuery.setPermissionMode(normalized);
+      await activeQuery?.setPermissionMode(normalized);
     } catch (error) {
       // The query was launched in the rejected mode; relaunch in the current mode next time.
       if (activeQuery !== previousQuery) this.queryRestartNeeded = true;
@@ -2837,12 +2839,14 @@ class ClaudeAgentSession implements AgentSession {
   async setModel(modelId: string | null): Promise<void> {
     const normalizedModelId =
       typeof modelId === "string" && modelId.trim().length > 0 ? modelId.trim() : null;
-    const activeQuery = await this.ensureQuery();
-    await activeQuery.setModel(normalizedModelId ?? undefined);
+    // PATCH(lazy-model-switch): with no process, the next launch takes the model from the config.
+    // Claude Code checks a switched model against the API, but not the model it launches with.
+    const activeQuery = this.query ? await this.ensureQuery() : null;
+    await activeQuery?.setModel(normalizedModelId ?? undefined);
     this.config.model = normalizedModelId ?? undefined;
     this.reconcileThinkingOptionForModel(normalizedModelId);
     if (!claudeModelSupportsFastMode(this.config.model) && this.config.featureValues?.fast_mode) {
-      await this.applyFastModeFeature(false, activeQuery);
+      await this.applyFastModeFeature(false, activeQuery ?? undefined);
     }
     this.contextUsage.setInitialContextWindowMaxTokens(
       getClaudeContextWindowMaxTokens(this.config.model),
@@ -3638,6 +3642,8 @@ class ClaudeAgentSession implements AgentSession {
     }
     // A Stop may still be tearing the previous process down; never run two against one session.
     await this.retireInFlight;
+    // PATCH(lazy-model-switch): this launch is the restart a change made with no process asked for.
+    this.queryRestartNeeded = false;
 
     // Preserve claudeSessionId across query recreation so buildOptions() passes
     // resume: sessionId and the new query continues the existing conversation.
