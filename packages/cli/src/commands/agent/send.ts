@@ -60,7 +60,8 @@ export function addSendOptions(cmd: Command): Command {
         "--behavior <behavior>",
         "From an agent (PASEO_AGENT_ID set): steer (default) joins the running turn or waits until it ends if the provider cannot steer, queue waits for the running turn to end, interrupt replaces it. From a person: interrupt (default), steer, or queue. " +
           // PATCH(steer-only)
-          "steer-only joins a running turn, or fails with 'not steered: <reason>' and leaves the agent untouched",
+          "steer-only joins a running turn; steer-or-start also starts one on an idle agent. " +
+          "Neither interrupts: they fail with 'not steered: <reason>', leaving the agent untouched",
       ).choices(["queue", "steer", "interrupt", ...GENTLE_BEHAVIORS]),
     )
     .option("--no-wait", "Return immediately without waiting for completion");
@@ -232,7 +233,10 @@ export async function runSendCommand(
     // Send the message
     const { behavior } = options;
     const receipt = isGentleBehavior(behavior)
-      ? await sendWithoutInterrupting(client, agentIdArg, promptInput, { images, sourceAgentId }) // PATCH(steer-only)
+      ? await sendWithoutInterrupting(client, agentIdArg, promptInput, behavior, {
+          images,
+          sourceAgentId,
+        }) // PATCH(steer-only)
       : await client.sendAgentMessage(agentIdArg, promptInput, {
           images,
           sourceAgentId,

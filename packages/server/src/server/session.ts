@@ -10137,6 +10137,7 @@ export class Session {
       ? await buildAgentSteerOnlyResponse(
           {
             agentManager: this.agentManager,
+            agentMessages: this.agentMessages,
             agentStorage: this.agentStorage,
             logger: this.sessionLogger,
           },

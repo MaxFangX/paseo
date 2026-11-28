@@ -54,6 +54,7 @@ import {
   createMemoryAgentMessageQueueStore,
 } from "./agent-messages/index.js";
 import { AgentTurnBusyError, sendPreparedPromptToAgent, startAgentRun } from "./agent-prompt.js";
+import { buildAgentSteerOnlyResponse } from "./steer-only.js"; // PATCH(steer-only)
 import { StaleProviderSessionError } from "./stale-provider-session-error.js";
 import {
   ensureAgentLoaded,
@@ -21161,14 +21162,15 @@ test("exposes supportsActiveTurnSteering matching AgentManager.canSteer for stee
 async function steerOnlyFixture(
   session: AgentSession,
   options: { idle?: boolean } = {},
-): Promise<{ manager: AgentManager; agentId: string }> {
+): Promise<{ manager: AgentManager; agentId: string; storage: AgentStorage }> {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-steer-only-"));
   const client = new (class extends TestAgentClient {
     override async createSession(): Promise<AgentSession> {
       return session;
     }
   })();
-  const manager = new AgentManager({ clients: { codex: client }, logger });
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
   const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
     workspaceId: undefined,
   });
@@ -21184,7 +21186,7 @@ async function steerOnlyFixture(
     })();
     await manager.waitForAgentRunStart(agent.id);
   }
-  return { manager, agentId: agent.id };
+  return { manager, agentId: agent.id, storage };
 }
 
 // PATCH(steer-only)
@@ -21335,4 +21337,123 @@ test("steer-only keeps a command that runs outside a turn away from a running on
 
   expect(session).toMatchObject({ steerCount: 0, outOfBandCount: 0, interruptCount: 0 });
   expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
+});
+
+/**
+ * PATCH(steer-only): asks for `text` to be steered into the fixture's agent or to start it,
+ * over a message queue whose agent messages wait until `drain` is called.
+ */
+function steerOrStart(fixture: { manager: AgentManager; agentId: string; storage: AgentStorage }): {
+  send: (text: string) => ReturnType<typeof buildAgentSteerOnlyResponse>;
+  messages: ReturnType<typeof createAgentMessageDelivery>;
+  drain: () => void;
+} {
+  const { manager, agentId, storage } = fixture;
+  let drain = () => {};
+  const messages = createAgentMessageDelivery({
+    store: createMemoryAgentMessageQueueStore(),
+    isRunning: (id) => manager.hasInFlightRun(id),
+    schedule: (_delay, callback) => {
+      drain = callback;
+      return () => {};
+    },
+    dispatch: async (request) =>
+      (await startAgentRun(manager, agentId, request.prompt, logger, { idleOnly: true }))
+        .disposition,
+    onError: (error) => {
+      throw error;
+    },
+  });
+  onTestFinished(() => messages.close());
+  const deps = { agentManager: manager, agentMessages: messages, agentStorage: storage, logger };
+  return {
+    send: (text) =>
+      buildAgentSteerOnlyResponse(deps, {
+        type: "agent.steer_only.request",
+        requestId: "steer-1",
+        agentId,
+        text,
+        messageId: `message-${text}`,
+        startWhenIdle: true,
+      }),
+    messages,
+    drain: () => drain(),
+  };
+}
+
+// PATCH(steer-only)
+test("steer-or-start starts an idle agent on the message", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const fixture = await steerOnlyFixture(session, { idle: true });
+
+  await expect(steerOrStart(fixture).send("hello")).resolves.toMatchObject({
+    delivery: "started",
+    error: null,
+  });
+
+  expect(session).toMatchObject({ steerCount: 0, startCount: 1, startPrompts: ["hello"] });
+});
+
+// PATCH(steer-only)
+test("steer-or-start only steers an agent whose turn runs", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const fixture = await steerOnlyFixture(session);
+
+  await expect(steerOrStart(fixture).send("hello")).resolves.toMatchObject({
+    delivery: "steered",
+  });
+
+  expect(session).toMatchObject({ steerCount: 1, startCount: 1, interruptCount: 0 });
+});
+
+// PATCH(steer-only)
+test("steer-or-start runs a command that runs outside a turn as a plain send would", async () => {
+  const session = new OutOfBandTestSession({ provider: "codex", cwd: process.cwd() });
+  const fixture = await steerOnlyFixture(session, { idle: true });
+
+  await expect(steerOrStart(fixture).send("/compact")).resolves.toMatchObject({
+    delivery: "out_of_band",
+  });
+
+  expect(session).toMatchObject({ outOfBandCount: 1, startCount: 0 });
+});
+
+// PATCH(steer-only)
+test("steer-or-start never starts ahead of a message waiting in the agent's queue", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const fixture = await steerOnlyFixture(session, { idle: true });
+  const { send, messages, drain } = steerOrStart(fixture);
+  const queued = await messages.enqueue({
+    recipientId: fixture.agentId,
+    text: "queued",
+    source: { kind: "agent-message", agentId: "child" },
+  });
+
+  await expect(send("hello")).resolves.toMatchObject({
+    delivery: null,
+    reason: "messages wait in the agent's queue",
+  });
+  expect(session.startCount).toBe(0);
+
+  // The queue still delivers what waited in it.
+  drain();
+  await queued.dispatched;
+  await fixture.manager.waitForAgentRunStart(fixture.agentId);
+  expect(session.startCount).toBe(1);
+  expect(session.startPrompts).not.toContain("hello");
+});
+
+// PATCH(steer-only)
+test("steer-or-start leaves an archived agent archived", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const fixture = await steerOnlyFixture(session, { idle: true });
+  await fixture.manager.archiveAgent(fixture.agentId);
+
+  await expect(steerOrStart(fixture).send("hello")).resolves.toMatchObject({
+    delivery: null,
+    reason: "the agent is archived",
+  });
+
+  expect(session.startCount).toBe(0);
+  expect((await fixture.storage.get(fixture.agentId))?.archivedAt).toEqual(expect.any(String));
 });

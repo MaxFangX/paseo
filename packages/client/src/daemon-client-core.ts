@@ -3022,12 +3022,18 @@ export class DaemonClientCore {
   }
 
   // PATCH(steer-only): puts a message into the agent's running turn, or leaves the agent
-  // untouched and says why. It never replaces a turn or answers a permission prompt.
+  // untouched and says why. It never replaces a turn or answers a permission prompt. With
+  // `startWhenIdle`, an agent with nothing under way starts a turn with the message.
   async sendWithoutInterrupting(
     agentId: string,
     text: string,
-    options: Pick<SendMessageOptions, "sourceAgentId" | "messageId" | "images"> = {},
-  ): Promise<{ delivery: "steered" } | { delivery: null; reason: string; hostUnsupported?: true }> {
+    options: Pick<SendMessageOptions, "sourceAgentId" | "messageId" | "images"> & {
+      startWhenIdle?: boolean;
+    } = {},
+  ): Promise<
+    | { delivery: "steered" | "started" | "out_of_band" }
+    | { delivery: null; reason: string; hostUnsupported?: true }
+  > {
     // A host without the request would not answer it, and must not be sent a plain send.
     if (this.lastServerInfoMessage?.features?.agentSteerOnly !== true) {
       return {
