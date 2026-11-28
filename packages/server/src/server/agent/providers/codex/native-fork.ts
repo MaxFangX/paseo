@@ -19,7 +19,8 @@ export interface ForkCodexConversationInput {
   userMessageTurns: CodexUserMessageTurnIndex;
   /** User message ids in thread order. */
   userMessageIds: readonly string[];
-  userMessageId: string;
+  /** Opens the last turn the fork keeps; omitted, every turn is kept. */
+  userMessageId?: string;
   threadRollbackAvailable: boolean;
 }
 
@@ -29,12 +30,8 @@ export async function forkCodexConversation(input: ForkCodexConversationInput): 
   if (!threadId) {
     throw new Error("Codex thread is not ready for forking");
   }
-  const index = userMessageIds.indexOf(userMessageId);
-  if (index < 0) {
-    throw new Error(`Codex could not find user message ${userMessageId} in the current thread`);
-  }
 
-  const nextUserMessageId = userMessageIds[index + 1];
+  const nextUserMessageId = firstDroppedUserMessageId(userMessageIds, userMessageId);
   if (nextUserMessageId !== undefined) {
     let forkedThreadId = threadId;
     await revertCodexConversation({
@@ -61,4 +58,19 @@ export async function forkCodexConversation(input: ForkCodexConversationInput): 
   };
   const forked = await client.forkThread(params);
   return forked.thread.id;
+}
+
+/** The user message opening the first turn the fork drops; undefined when it keeps them all. */
+function firstDroppedUserMessageId(
+  userMessageIds: readonly string[],
+  userMessageId: string | undefined,
+): string | undefined {
+  if (userMessageId === undefined) {
+    return undefined;
+  }
+  const index = userMessageIds.indexOf(userMessageId);
+  if (index < 0) {
+    throw new Error(`Codex could not find user message ${userMessageId} in the current thread`);
+  }
+  return userMessageIds[index + 1];
 }

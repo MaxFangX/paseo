@@ -106,6 +106,14 @@ describe("Codex native fork", () => {
     expect(codex.recordedRollbacks).toEqual([]);
   });
 
+  test("forks the whole thread when no turn is named", async () => {
+    const codex = new FakeCodex();
+
+    await forkCodexConversation(forkInput(codex, { userMessageId: undefined }));
+    expect(codex.recordedForks).toEqual([BASE_FORK_PARAMS]);
+    expect(codex.recordedRollbacks).toEqual([]);
+  });
+
   test("rolls the copy back past the dropped turns on a legacy thread", async () => {
     const codex = new FakeCodex("legacy");
 

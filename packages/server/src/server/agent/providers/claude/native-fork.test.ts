@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { forkClaudeConversation, moveClaudeTranscript } from "./native-fork.js";
+import type { AgentTimelineItem } from "../../agent-sdk-types.js";
+import {
+  cancelUnansweredToolCalls,
+  forkClaudeConversation,
+  moveClaudeTranscript,
+} from "./native-fork.js";
 import { claudeProjectDirSync } from "./project-dir.js";
 import { FakeClaudeSdk } from "./test-rewind-claude-sdk.js";
 
@@ -28,6 +33,18 @@ describe("forkClaudeConversation", () => {
       }),
     ).resolves.toEqual({ sessionId: "forked-session-7" });
     expect(sdk.recordedForks).toEqual([{ upToMessageId: "assistant-1" }]);
+  });
+
+  test("copies the whole transcript when no turn is named", async () => {
+    const sdk = new FakeClaudeSdk();
+
+    await forkClaudeConversation({
+      sdk,
+      sessionId: "session-1",
+      transcriptPath: "/claude/projects/repo/session-1.jsonl",
+      turnAnchors: TURN_ANCHORS,
+    });
+    expect(sdk.recordedForks).toEqual([{ upToMessageId: undefined }]);
   });
 
   test("refuses a turn that produced no response", async () => {
@@ -55,6 +72,30 @@ describe("forkClaudeConversation", () => {
         userMessageId: "user-9",
       }),
     ).rejects.toThrow(/not in the tracked conversation/);
+  });
+});
+
+describe("cancelUnansweredToolCalls", () => {
+  function toolCall(callId: string, status: "running" | "completed"): { item: AgentTimelineItem } {
+    const detail = { type: "shell" as const, command: "true" };
+    return { item: { type: "tool_call", callId, name: "Bash", detail, status, error: null } };
+  }
+
+  test("cancels a call the transcript never answers, and leaves an answered one alone", () => {
+    const reply = { item: { type: "assistant_message" as const, text: "on it" } };
+    const entries = [
+      toolCall("answered", "running"),
+      toolCall("answered", "completed"),
+      reply,
+      toolCall("unanswered", "running"),
+    ];
+
+    expect(cancelUnansweredToolCalls(entries)).toEqual([
+      toolCall("answered", "running"),
+      toolCall("answered", "completed"),
+      reply,
+      { item: { ...toolCall("unanswered", "running").item, status: "canceled" } },
+    ]);
   });
 });
 

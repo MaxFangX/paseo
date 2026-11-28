@@ -183,7 +183,8 @@ export interface AgentCapabilityFlags {
 
 // PATCH(native-fork)
 export interface ForkConversationInput {
-  userMessageId: string;
+  /** Opens the last turn the fork keeps. Omitted, the fork is the session as it stands now. */
+  userMessageId?: string;
   /** Where the fork works; beside the source when omitted. */
   cwd?: string;
 }
@@ -723,7 +724,8 @@ export interface AgentSession {
   revertFiles?(input: { messageId: string }): Promise<void>;
   revertBoth?(input: { messageId: string }): Promise<void>;
   // PATCH(native-fork): copies the session through the turn opened by `userMessageId` into a
-  // new, independently resumable session and returns its persistence handle.
+  // new, independently resumable session and returns its persistence handle. Callable while a
+  // turn runs, which it must leave alone.
   forkConversation?(input: ForkConversationInput): Promise<AgentPersistenceHandle>;
   // PATCH(agent-move): relocates provider state that lives beside the session's cwd so the
   // session can be resumed under `cwd`. Providers whose state is cwd-independent omit this.

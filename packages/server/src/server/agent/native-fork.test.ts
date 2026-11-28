@@ -180,11 +180,7 @@ interface Harness {
   forwarded: string[];
 }
 
-function makeHarness(input: {
-  agent: ManagedAgent;
-  rows?: AgentTimelineRow[];
-  inFlight?: boolean;
-}): Harness {
+function makeHarness(input: { agent: ManagedAgent; rows?: AgentTimelineRow[] }): Harness {
   const resumes: Harness["resumes"] = [];
   const hydrated: string[] = [];
   const forwarded: string[] = [];
@@ -208,7 +204,6 @@ function makeHarness(input: {
       resumes.push({ handle, overrides, agentId, workspaceId: options?.workspaceId });
       return forked;
     },
-    hasInFlightRun: () => input.inFlight ?? false,
     fetchTimeline: () => ({
       epoch: EPOCH,
       direction: "tail" as const,
@@ -365,13 +360,19 @@ describe("forkAgentNatively", () => {
     expect(harness.resumes).toEqual([]);
   });
 
-  test("declines an in-flight fork (no boundary)", async () => {
-    const harness = makeHarness({ agent: makeAgent({ id: "source", session: makeSession([]) }) });
+  test("forks the session as it stands when no turn is named", async () => {
+    const forks: ForkConversationInput[] = [];
+    const agent = makeAgent({ id: "source", session: makeSession(forks) });
+    const harness = makeHarness({ agent });
 
-    await expect(
-      forkAgentNatively({ agentId: "source", boundary: {}, deps: harness.deps }),
-    ).resolves.toBeNull();
-    expect(harness.resumes).toEqual([]);
+    const snapshot = await forkAgentNatively({
+      agentId: "source",
+      boundary: {},
+      deps: harness.deps,
+    });
+
+    expect(snapshot?.id).toBe("forked-agent");
+    expect(forks).toEqual([{ userMessageId: undefined }]);
   });
 
   test("declines a provider without native forking", async () => {
@@ -383,18 +384,6 @@ describe("forkAgentNatively", () => {
         agentId: "source",
         boundary: { boundaryMessageId: "msg-1" },
         deps: harness.deps,
-      }),
-    ).resolves.toBeNull();
-  });
-
-  test("declines a busy agent", async () => {
-    const agent = makeAgent({ id: "source", session: makeSession([]) });
-
-    await expect(
-      forkAgentNatively({
-        agentId: "source",
-        boundary: { boundaryMessageId: "msg-1" },
-        deps: makeHarness({ agent, inFlight: true }).deps,
       }),
     ).resolves.toBeNull();
   });
@@ -507,6 +496,19 @@ describe("createForkedAgent", () => {
     expect(created.prompts).toEqual([
       { agentId: "forked-agent", prompt: "continue", clientMessageId: "draft-1:initial-message" },
     ]);
+  });
+
+  test("forks the source as it stands when the request names no turn", async () => {
+    const forks: ForkConversationInput[] = [];
+    const agent = makeAgent({ id: "source", session: makeSession(forks) });
+
+    const result = await createForkedAgent({
+      deps: makeCreateHarness({ agent }).deps,
+      request: request({ forkFrom: { agentId: "source" } }),
+    });
+
+    expect(result).toMatchObject({ agent: { id: "forked-agent" } });
+    expect(forks).toEqual([{ userMessageId: undefined, cwd: "/tmp/elsewhere" }]);
   });
 
   test("declines a request without a source, a workspace, or an existing directory", async () => {

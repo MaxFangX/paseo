@@ -5,6 +5,11 @@
 // fork-context attachment, the fork keeps every tool result and thinking block. Sources that
 // cannot be forked this way resolve to null, so the caller falls back to the attachment.
 //
+// A fork that names no turn copies the session as it stands, which is how a running turn is
+// forked: the copy ends wherever the provider had written to, a tool call's result possibly
+// still to come. Forking never touches the source's turn, so a busy source forks like an idle
+// one.
+//
 // The fork lives beside the source by default. A create-agent request that names a source
 // places it in the request's workspace and directory instead, under the request's config.
 import { resolve } from "node:path";
@@ -30,8 +35,7 @@ import { buildAgentPrompt } from "./prompt-attachments.js";
 import type { AgentUpdatesService } from "../session/agent-updates/agent-updates-service.js";
 import type { CreatedAgent } from "../creation/index.js";
 
-export type NativeForkAgentManager = AgentLoaderManager &
-  Pick<AgentManager, "fetchTimeline" | "hasInFlightRun">;
+export type NativeForkAgentManager = AgentLoaderManager & Pick<AgentManager, "fetchTimeline">;
 
 export interface NativeForkDeps {
   agentManager: NativeForkAgentManager;
@@ -96,6 +100,20 @@ interface ForkedSession {
   handle: AgentPersistenceHandle;
 }
 
+/** The user message opening the boundary's turn; undefined when the fork names no turn. */
+function forkTurnUserMessageId(input: {
+  agentId: string;
+  boundary: NativeForkBoundary;
+  deps: NativeForkDeps;
+}): string | undefined {
+  const { agentId, boundary, deps } = input;
+  if (!boundary.boundaryCursor && !boundary.boundaryMessageId) {
+    return undefined;
+  }
+  const timeline = deps.agentManager.fetchTimeline(agentId, { direction: "tail", limit: 0 });
+  return resolveForkTurnUserMessageId({ rows: timeline.rows, epoch: timeline.epoch, boundary });
+}
+
 /** Forks the provider session; null when this source cannot be forked natively. */
 async function forkSourceSession(input: {
   agentId: string;
@@ -104,25 +122,16 @@ async function forkSourceSession(input: {
   target?: NativeForkTarget;
 }): Promise<ForkedSession | null> {
   const { agentId, boundary, deps, target } = input;
-  if (!boundary.boundaryCursor && !boundary.boundaryMessageId) {
-    return null;
-  }
   const source = await ensureAgentLoaded(agentId, deps);
   if (
     source.lifecycle === "closed" ||
     !source.session.forkConversation ||
-    deps.agentManager.hasInFlightRun(agentId) ||
     (target && target.config.provider !== source.provider)
   ) {
     return null;
   }
 
-  const timeline = deps.agentManager.fetchTimeline(agentId, { direction: "tail", limit: 0 });
-  const userMessageId = resolveForkTurnUserMessageId({
-    rows: timeline.rows,
-    epoch: timeline.epoch,
-    boundary,
-  });
+  const userMessageId = forkTurnUserMessageId({ agentId, boundary, deps });
   deps.logger.info(
     { agentId, provider: source.provider, userMessageId, workspaceId: target?.workspaceId },
     "agent.fork_native.start",

@@ -4978,7 +4978,9 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   // PATCH(native-fork): a copy forked in this process would stay loaded here, and its rollout
   // writer would block the new agent's own app-server from resuming it. So fork in a throwaway
-  // app-server, as archiveNativeSession does.
+  // app-server, as archiveNativeSession does. That one only reads the rollout, so a running turn
+  // is undisturbed. Codex writes a reply to the rollout once it is complete, so a copy made
+  // mid-turn holds what the turn has finished, without the reply still streaming.
   async forkConversation(input: ForkConversationInput): Promise<AgentPersistenceHandle> {
     await this.connect();
     const persistence = this.describePersistence();

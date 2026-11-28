@@ -1,7 +1,8 @@
 // PATCH(native-fork): fork-only module.
 //
-// Forks a completed turn by forking the provider session itself into a new agent and opening
-// it. Resolves false when the fork-context attachment flow should run instead.
+// Forks a turn by forking the provider session itself into a new agent and opening it. Without
+// a boundary the fork is the source as it stands, which is how a running turn is forked.
+// Resolves false when the fork-context attachment flow should run instead.
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { AssistantForkTarget } from "@/components/assistant-fork-menu";
 import type { ForkAgentBoundary } from "@/hooks/use-fork-agent";
@@ -19,7 +20,7 @@ export async function tryForkAgentNatively(input: {
 }): Promise<boolean> {
   const { client, serverId, agentId, workspaceId, target, boundary } = input;
   const supported = selectHostFeature(useSessionStore.getState(), serverId, "agentForkNative");
-  if (!supported || target !== "tab" || !workspaceId || !boundary) {
+  if (!supported || target !== "tab" || !workspaceId) {
     return false;
   }
   const forked = await client.forkAgentNatively(agentId, boundary);
