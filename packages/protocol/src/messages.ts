@@ -729,6 +729,7 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     status: z.enum(["loading", "completed"]),
     trigger: z.enum(["auto", "manual"]).optional(),
     preTokens: z.number().optional(),
+    postTokens: z.number().optional(), // PATCH(compaction-size-after)
   }),
   z.object({
     type: z.literal("plugin"),

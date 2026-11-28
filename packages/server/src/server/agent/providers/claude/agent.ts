@@ -4948,6 +4948,7 @@ class ClaudeAgentSession implements AgentSession {
           status: "completed",
           trigger: compactMetadata?.trigger === "manual" ? "manual" : "auto",
           preTokens: compactMetadata?.preTokens,
+          postTokens: compactMetadata?.postTokens, // PATCH(compaction-size-after)
         },
         provider: "claude",
       });
@@ -6521,6 +6522,7 @@ function convertClaudeHistoryEntryPreamble(
           status: "completed",
           trigger: compactMetadata?.trigger === "manual" ? "manual" : "auto",
           preTokens: compactMetadata?.preTokens,
+          postTokens: compactMetadata?.postTokens, // PATCH(compaction-size-after)
         },
       ],
     };

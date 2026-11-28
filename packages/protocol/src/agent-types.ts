@@ -353,6 +353,8 @@ export interface CompactionTimelineItem {
   status: "loading" | "completed";
   trigger?: "auto" | "manual";
   preTokens?: number;
+  /** PATCH(compaction-size-after): the context's size once compacted, where the provider says. */
+  postTokens?: number;
 }
 
 export interface PluginTimelineItem {
