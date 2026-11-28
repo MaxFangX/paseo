@@ -4,8 +4,10 @@
 // senders, which must never interrupt a turn or answer a permission prompt. The message joins
 // the agent's running turn. On an agent with nothing under way, steer-or-start starts a turn
 // with it and steer-only does not. Otherwise the command fails with a line starting
-// "not steered:" and the agent is left untouched. Any other failure means the daemon could not
-// say whether the message was delivered.
+// "not steered:" and the agent is left untouched: under the code NOT_STEERED when the daemon
+// decided so, and HOST_UNSUPPORTED when the daemon is too old to be asked, so that a caller can
+// fall back to another send. Any other failure means the daemon could not say whether the
+// message was delivered.
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { CommandError } from "../../output/index.js";
 
@@ -35,7 +37,7 @@ export async function sendWithoutInterrupting(
   });
   if (!outcome.delivery) {
     const error: CommandError = {
-      code: "NOT_STEERED",
+      code: outcome.hostUnsupported ? "HOST_UNSUPPORTED" : "NOT_STEERED",
       message: `not steered: ${outcome.reason}`,
     };
     throw error;

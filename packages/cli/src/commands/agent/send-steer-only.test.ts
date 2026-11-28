@@ -4,7 +4,9 @@ import { sendWithoutInterrupting } from "./send-steer-only.js";
 
 /** A client that answers with `outcome` and records the options of each send. */
 function clientAnswering(
-  outcome: { delivery: "steered" | "started" } | { delivery: null; reason: string },
+  outcome:
+    | { delivery: "steered" | "started" }
+    | { delivery: null; reason: string; hostUnsupported?: true },
 ) {
   const sent: unknown[] = [];
   const client = {
@@ -39,4 +41,13 @@ it("fails with a line the caller can recognize when the agent was left alone", a
   await expect(
     sendWithoutInterrupting(client, "agent-1", "hello", "steer-only", {}),
   ).rejects.toEqual({ code: "NOT_STEERED", message: "not steered: no turn is running" });
+});
+
+it("fails under a code of its own when the host is too old to be asked", async () => {
+  const reason = "the Paseo host does not support steer-only yet";
+  const { client } = clientAnswering({ delivery: null, reason, hostUnsupported: true });
+
+  await expect(
+    sendWithoutInterrupting(client, "agent-1", "hello", "steer-or-start", {}),
+  ).rejects.toEqual({ code: "HOST_UNSUPPORTED", message: `not steered: ${reason}` });
 });

@@ -3793,10 +3793,16 @@ export class DaemonClient {
     options: Pick<SendMessageOptions, "sourceAgentId" | "messageId" | "images"> & {
       startWhenIdle?: boolean;
     } = {},
-  ): Promise<{ delivery: "steered" | "started" } | { delivery: null; reason: string }> {
+  ): Promise<
+    { delivery: "steered" | "started" } | { delivery: null; reason: string; hostUnsupported?: true }
+  > {
     // A host without the request would not answer it, and must not be sent a plain send.
     if (this.lastServerInfoMessage?.features?.agentSteerOnly !== true) {
-      return { delivery: null, reason: "the Paseo host does not support steer-only yet" };
+      return {
+        delivery: null,
+        reason: "the Paseo host does not support steer-only yet",
+        hostUnsupported: true,
+      };
     }
     const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.steer_only.response">({
       message: { type: "agent.steer_only.request", agentId, text, ...options },
