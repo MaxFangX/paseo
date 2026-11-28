@@ -67,6 +67,7 @@ import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
+import { compactionSizeAfter } from "./compaction-size-after.js"; // PATCH(compaction-size-after)
 import { CLAUDE_USAGE_SOURCE_ID, readClaudeRateLimitUsage } from "./rate-limit-usage.js";
 import {
   ClaudeTaskProtocolSource,
@@ -5947,6 +5948,7 @@ class ClaudeAgentSession implements AgentSession {
           status: "completed",
           trigger: compactMetadata?.trigger === "manual" ? "manual" : "auto",
           preTokens: compactMetadata?.preTokens,
+          ...compactionSizeAfter(compactMetadata), // PATCH(compaction-size-after)
         },
         provider: "claude",
       });
@@ -7954,6 +7956,7 @@ function convertClaudeHistoryEntryPreamble(
           status: "completed",
           trigger: compactMetadata?.trigger === "manual" ? "manual" : "auto",
           preTokens: compactMetadata?.preTokens,
+          ...compactionSizeAfter(compactMetadata), // PATCH(compaction-size-after)
         },
       ],
     };
