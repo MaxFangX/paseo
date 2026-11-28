@@ -124,7 +124,10 @@ function turn(index: number): AgentTimelineItem[] {
   ];
 }
 
-/** A session whose provider history is `histories[sessionId]`; it forks by keeping turns. */
+/**
+ * A session whose provider history is `histories[sessionId]`; it forks by keeping turns, or all
+ * of it when no turn is named.
+ */
 class ForkableSession implements AgentSession {
   readonly provider: AgentProvider = "codex";
   readonly capabilities = CAPABILITIES;
@@ -147,7 +150,10 @@ class ForkableSession implements AgentSession {
       (item) => item.type === "user_message" && item.messageId === input.userMessageId,
     );
     const forkedId = `forked-${this.client.forks.length}`;
-    this.client.histories.set(forkedId, history.slice(0, end + 2));
+    this.client.histories.set(
+      forkedId,
+      input.userMessageId === undefined ? [...history] : history.slice(0, end + 2),
+    );
     return { ...this.describePersistence(), sessionId: forkedId, nativeHandle: forkedId };
   }
 
@@ -305,11 +311,13 @@ describe("forkAgentNatively", () => {
     expect(client.forks).toEqual([{ userMessageId: "user-1" }]);
   });
 
-  test("declines a fork that names no turn", async () => {
-    const { client, source, deps } = await sourceWithTwoTurns();
+  test("forks the session as it stands when no turn is named", async () => {
+    const { client, manager, source, deps } = await sourceWithTwoTurns();
 
-    await expect(forkAgentNatively({ agentId: source.id, boundary: {}, deps })).resolves.toBeNull();
-    expect(client.forks).toEqual([]);
+    const forked = await forkAgentNatively({ agentId: source.id, boundary: {}, deps });
+
+    expect(client.forks).toEqual([{ userMessageId: undefined }]);
+    expect(await timelineItems(manager, forked!.id)).toEqual([...turn(1), ...turn(2)]);
   });
 
   test("declines a provider without native forking", async () => {
@@ -320,7 +328,7 @@ describe("forkAgentNatively", () => {
     ).resolves.toBeNull();
   });
 
-  test("declines a busy agent", async () => {
+  test("forks a busy agent without touching its run", async () => {
     const { client, manager, source, deps } = await sourceWithTwoTurns();
     const run = manager.streamAgent(source.id, "work");
     void (async () => {
@@ -329,10 +337,11 @@ describe("forkAgentNatively", () => {
     })().catch(() => undefined);
     expect(manager.hasInFlightRun(source.id)).toBe(true);
 
-    await expect(
-      forkAgentNatively({ agentId: source.id, boundary: { boundaryMessageId: "msg-1" }, deps }),
-    ).resolves.toBeNull();
-    expect(client.forks).toEqual([]);
+    const forked = await forkAgentNatively({ agentId: source.id, boundary: {}, deps });
+
+    expect(client.forks).toEqual([{ userMessageId: undefined }]);
+    expect(forked).not.toBeNull();
+    expect(manager.hasInFlightRun(source.id)).toBe(true);
   });
 });
 
@@ -562,6 +571,18 @@ describe("createForkedAgent", () => {
       }),
     ).resolves.toBeNull();
     expect(fixture.client.forks).toEqual([]);
+  });
+
+  test("forks the source as it stands when the request names no turn", async () => {
+    const fixture = await sourceWithTwoTurns();
+
+    const result = await createForkedAgent({
+      deps: withCreateDeps(fixture).deps,
+      request: request(fixture.source, { forkFrom: { agentId: fixture.source.id } }),
+    });
+
+    expect(result?.initialPromptStarted).toBe(true);
+    expect(fixture.client.forks).toEqual([{ userMessageId: undefined, cwd: root }]);
   });
 
   test("falls back when the fork fails before an agent is registered", async () => {

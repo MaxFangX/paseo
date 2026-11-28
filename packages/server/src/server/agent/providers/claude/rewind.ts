@@ -12,7 +12,8 @@ import {
 export interface ClaudeRewindSdk {
   forkSession(
     sessionId: string,
-    options: { upToMessageId: string; transcriptPath: string },
+    // PATCH(native-fork): without `upToMessageId` the whole transcript is copied.
+    options: { upToMessageId?: string; transcriptPath: string },
   ): Promise<{ sessionId: string }>;
 }
 

@@ -5,6 +5,9 @@
 // attachment would drop. Codex's tool host does not launch under this harness, so Codex is
 // told the secret instead. Uses the locally logged-in `claude` and `codex` CLIs rather than
 // the shared OpenRouter harness, which this machine has no key for.
+//
+// Each provider is also forked while a turn runs, at a finished turn and as it stands: Claude in
+// the middle of a tool call, Codex in the middle of a long reply.
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import pino from "pino";
@@ -33,7 +36,17 @@ interface ForkProvider {
   createClient: (logger: pino.Logger) => AgentClient;
   /** How turn 1 teaches the secret: by writing it with a tool, or by saying it. */
   learnsByTool: boolean;
+  /** A turn slow enough to be forked twice while it runs. */
+  slowTurn: {
+    prompt: string;
+    /** Whether the source's timeline shows the turn under way. */
+    underWay: (items: AgentTimelineItem[]) => boolean;
+  };
 }
+
+/** Claude Code refuses a bare `sleep`. */
+const SLOW_COMMAND = "perl -e 'sleep 40'";
+const SLOW_TURN_DONE = "PASEO_NF_SLOW_DONE";
 
 const PROVIDERS: ForkProvider[] = [
   {
@@ -41,12 +54,30 @@ const PROVIDERS: ForkProvider[] = [
     config: { model: "haiku", modeId: "bypassPermissions" },
     createClient: (logger) => new ClaudeAgentClient({ logger }),
     learnsByTool: true,
+    slowTurn: {
+      prompt:
+        `PASEO_NF_SLOW. Run the bash command \`${SLOW_COMMAND}\` once, in the foreground. ` +
+        `When it returns, reply exactly: ${SLOW_TURN_DONE}`,
+      underWay: (items) =>
+        items.some(
+          (item) =>
+            item.type === "tool_call" &&
+            item.status === "running" &&
+            JSON.stringify(item).includes(SLOW_COMMAND),
+        ),
+    },
   },
   {
     provider: "codex",
     config: { modeId: "full-access", thinkingOptionId: "low" },
     createClient: (logger) => new CodexAppServerAgentClient(logger),
     learnsByTool: false,
+    slowTurn: {
+      prompt:
+        "PASEO_NF_SLOW. Write out the integers from 1 to 900 in English words, one per line, " +
+        `with no other text. After the last one, write exactly: ${SLOW_TURN_DONE}`,
+      underWay: (items) => items.at(-1)?.type === "assistant_message",
+    },
   },
 ];
 
@@ -95,6 +126,21 @@ async function sendTurn(harness: Harness, agentId: string, prompt: string): Prom
   const finish = await harness.client.waitForFinish(agentId, TURN_TIMEOUT_MS);
   expect(finish.status).toBe("idle");
   expect(finish.final?.lastError).toBeUndefined();
+}
+
+/** The timeline once `underWay` holds. Polled: a timeline row sends no agent update. */
+async function waitForTimeline(
+  harness: Harness,
+  agentId: string,
+  underWay: (items: AgentTimelineItem[]) => boolean,
+): Promise<AgentTimelineItem[]> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const items = await fetchTimelineItems(harness.client, agentId);
+    if (underWay(items)) return items;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`Timed out waiting for ${agentId}'s turn to get under way`);
 }
 
 function userTexts(items: AgentTimelineItem[]): string[] {
@@ -286,6 +332,68 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - native fork", (spec) => 
     } finally {
       closeRewindSession({ agentId: source.id, cwd: sourceCwd });
       if (forkedId) closeRewindSession({ agentId: forkedId, cwd: targetCwd });
+    }
+  }, 600_000);
+
+  test("forks while a turn runs, at a finished turn and as the session stands", async () => {
+    const cwd = tmpRewindCwd(`daemon-real-${spec.provider}-native-fork-running-`);
+    const source = await harness.client.createAgent({
+      cwd,
+      title: `${spec.provider}-native-fork-running`,
+      provider: spec.provider,
+      ...spec.config,
+    });
+
+    try {
+      await sendTurn(harness, source.id, turnOnePrompt(spec.learnsByTool));
+      const sourceSessionId = (await harness.client.fetchAgent({ agentId: source.id }))?.agent
+        .persistence?.sessionId;
+      expectSessionId(sourceSessionId);
+
+      await harness.client.sendMessage(source.id, spec.slowTurn.prompt);
+      const sourceItems = await waitForTimeline(harness, source.id, spec.slowTurn.underWay);
+
+      // At the finished turn: the copy drops the running turn.
+      const atTurnOne = await harness.client.forkAgentNatively(source.id, {
+        boundaryMessageId: assistantMessageIdOfTurn(sourceItems, "PASEO_NF_T1"),
+      });
+      if (!atTurnOne.agent) throw new Error("fork at the finished turn returned no agent");
+      expect(userTexts(await fetchTimelineItems(harness.client, atTurnOne.agent.id))).toEqual([
+        turnOnePrompt(spec.learnsByTool),
+      ]);
+
+      // As it stands: the copy ends inside the running turn.
+      const asItStands = await harness.client.forkAgentNatively(source.id);
+      if (!asItStands.agent) throw new Error("fork of the running turn returned no agent");
+      expect(asItStands.agent.persistence?.sessionId).not.toBe(sourceSessionId);
+      const forkedItems = await fetchTimelineItems(harness.client, asItStands.agent.id);
+      expect(userTexts(forkedItems)).toEqual([
+        turnOnePrompt(spec.learnsByTool),
+        spec.slowTurn.prompt,
+      ]);
+      expect(textByRole(forkedItems, "assistant_message")).not.toContain(SLOW_TURN_DONE);
+      if (spec.learnsByTool) {
+        // Nothing will answer the copied tool call, so it shows as canceled, not running.
+        expect(
+          forkedItems.filter((item) => item.type === "tool_call").map((item) => item.status),
+        ).toEqual(["completed", "canceled"]);
+      }
+
+      // The copy resumes from inside the turn and still knows what the source learned.
+      await sendTurn(harness, asItStands.agent.id, RECALL_PROMPT);
+      const recalled = await fetchTimelineItems(harness.client, asItStands.agent.id);
+      expect(textByRole(recalled.slice(forkedItems.length), "assistant_message")).toContain(SECRET);
+
+      // The source's turn runs on to its end, in its own session.
+      const finish = await harness.client.waitForFinish(source.id, TURN_TIMEOUT_MS);
+      expect(finish.status).toBe("idle");
+      expect(finish.final?.lastError).toBeUndefined();
+      expect(finish.final?.persistence?.sessionId).toBe(sourceSessionId);
+      expect(
+        textByRole(await fetchTimelineItems(harness.client, source.id), "assistant_message"),
+      ).toContain(SLOW_TURN_DONE);
+    } finally {
+      closeRewindSession({ agentId: source.id, cwd });
     }
   }, 600_000);
 });

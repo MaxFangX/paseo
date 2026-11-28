@@ -2,6 +2,7 @@
 //
 // Forking a Codex thread after a turn is rewinding a copy of it to the following turn, so the
 // rewind path does the work and the copy's id is captured instead of rebinding the session.
+// Naming no turn copies the thread as it stands.
 import type { CodexThreadForkParams } from "./app-server-transport.js";
 import {
   type CodexRewindClient,
@@ -18,7 +19,8 @@ export interface ForkCodexConversationInput {
   config: Record<string, unknown> | null;
   developerInstructions?: string;
   userMessageTurns: CodexUserMessageTurnIndex;
-  userMessageId: string;
+  /** In the last native turn the fork keeps; omitted, every turn is kept. */
+  userMessageId?: string;
   threadRollbackAvailable: boolean;
 }
 
@@ -61,12 +63,16 @@ export async function forkCodexConversation(input: ForkCodexConversationInput): 
 
 /**
  * The user message opening the first native turn after the one `userMessageId` is in; undefined
- * when that turn is the last. A message steered into a turn shares its turn id, so it stays.
+ * when that turn is the last or none is named. A message steered into a turn shares its turn id,
+ * so it stays.
  */
 function firstDroppedUserMessageId(
   userMessageTurns: CodexUserMessageTurnIndex,
-  userMessageId: string,
+  userMessageId: string | undefined,
 ): string | undefined {
+  if (userMessageId === undefined) {
+    return undefined;
+  }
   const target = userMessageTurns.resolve(userMessageId);
   if (target === null) {
     throw new Error(`Codex could not find user message ${userMessageId} in the current thread`);

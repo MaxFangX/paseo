@@ -2121,7 +2121,9 @@ export type CreateAgentWorktreeTarget = z.infer<typeof CreateAgentWorktreeTarget
 // directory in place of creating a fresh agent; otherwise the agent is created as requested.
 export const AgentForkSourceSchema = z.object({
   agentId: z.string(),
-  boundaryMessageId: z.string(),
+  // Omitted, the agent is forked from the source as it stands on arrival, a running turn
+  // included. Only a daemon with `agentForkInFlight` accepts that; an earlier one rejects it.
+  boundaryMessageId: z.string().optional(),
 });
 
 export const CreateAgentRequestMessageSchema = z.object({
@@ -4681,6 +4683,8 @@ export const ServerInfoStatusPayloadSchema = z
         agentForkContextCursor: z.boolean().optional(),
         // PATCH(native-fork): the daemon handles agent.fork_native.request.
         agentForkNative: z.boolean().optional(),
+        // PATCH(native-fork): the daemon forks a source as it stands, a running turn included.
+        agentForkInFlight: z.boolean().optional(),
         // PATCH(steer-only): the daemon handles agent.steer_only.request.
         agentSteerOnly: z.boolean().optional(),
         // PATCH(agent-move): the daemon handles agent.move.request.

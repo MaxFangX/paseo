@@ -52,6 +52,19 @@ describe("native fork messages", () => {
     expect(workspace).toMatchObject({ type: "workspace.create.request", agent: { forkFrom } });
   });
 
+  it("accepts a new agent forked from a source as it stands, with no turn named", () => {
+    const forkFrom = { agentId: "agent-1" };
+    const agent = SessionInboundMessageSchema.parse({
+      type: "agent.create.request",
+      requestId: "agent-1",
+      config: { provider: "claude", cwd: "/repo" },
+      workspaceId: "wks_0123456789abcdef",
+      forkFrom,
+    });
+
+    expect(agent).toMatchObject({ type: "agent.create.request", forkFrom });
+  });
+
   it("carries a declined fork as neither agent nor error", () => {
     const response = SessionOutboundMessageSchema.parse({
       type: "agent.fork_native.response",
@@ -68,9 +81,9 @@ describe("native fork messages", () => {
     const parsed = ServerInfoStatusPayloadSchema.parse({
       status: "server_info",
       serverId: "srv-test",
-      features: { agentForkNative: true },
+      features: { agentForkNative: true, agentForkInFlight: true },
     });
 
-    expect(parsed.features?.agentForkNative).toBe(true);
+    expect(parsed.features).toMatchObject({ agentForkNative: true, agentForkInFlight: true });
   });
 });

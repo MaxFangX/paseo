@@ -110,7 +110,7 @@ import {
   revertClaudeFiles,
   type ClaudeRewindSdk,
 } from "./rewind.js";
-import { forkClaudeConversation } from "./native-fork.js"; // PATCH(native-fork)
+import { cancelUnansweredToolCalls, forkClaudeConversation } from "./native-fork.js"; // PATCH(native-fork)
 import { normalizeProviderReplayTimestamp } from "../../provider-history-timestamps.js";
 import { claudeConfigDir, claudeProjectDirSync, claudeTranscriptPath } from "./project-dir.js";
 import { moveClaudeTranscript } from "./move-transcript.js"; // PATCH(agent-move)
@@ -3818,7 +3818,9 @@ class ClaudeAgentSession implements AgentSession {
       sessionId: persistence.sessionId,
       transcriptPath,
       turnAnchors: this.rewindTurnAnchors,
-      userMessageId: this.resolveClaudeMessageId(input.userMessageId),
+      userMessageId: input.userMessageId
+        ? this.resolveClaudeMessageId(input.userMessageId)
+        : undefined,
       move: input.cwd
         ? {
             fromDir: path.dirname(transcriptPath),
@@ -6776,7 +6778,11 @@ class ClaudeAgentSession implements AgentSession {
           this.historyPending = true;
         }
         if (timeline.length > 0) {
-          this.persistedHistory = [...this.persistedHistory, ...timeline];
+          // PATCH(native-fork): a fork of a running turn ends on a tool call nothing will answer.
+          this.persistedHistory = [
+            ...this.persistedHistory,
+            ...cancelUnansweredToolCalls(timeline),
+          ];
           this.historyPending = true;
         }
       });

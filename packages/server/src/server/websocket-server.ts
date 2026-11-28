@@ -2737,6 +2737,7 @@ export class VoiceAssistantWebSocketServer {
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
         agentForkContextCursor: true,
         agentForkNative: true, // PATCH(native-fork)
+        agentForkInFlight: true, // PATCH(native-fork)
         agentSteerOnly: true, // PATCH(steer-only)
         agentMove: true, // PATCH(agent-move)
         agentMarkUnread: true, // PATCH(agent-mark-unread)
