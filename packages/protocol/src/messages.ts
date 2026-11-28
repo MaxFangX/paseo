@@ -2467,6 +2467,20 @@ export const AgentForkContextRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+// PATCH(steer-only): put a message into the agent's running turn, or do nothing. Unlike a send
+// that steers, it never replaces a turn and never answers a permission prompt.
+export const AgentSteerOnlyRequestMessageSchema = z.object({
+  type: z.literal("agent.steer_only.request"),
+  requestId: z.string(),
+  /** Accepts full ID, unique prefix, or exact full title (server resolves). */
+  agentId: z.string(),
+  text: z.string(),
+  /** Opaque sender identity for agent-originated prompts. */
+  sourceAgentId: z.string().min(1).optional(),
+  messageId: z.string().optional(),
+  images: z.array(ImageAttachmentSchema).optional(),
+});
+
 // PATCH(agent-mark-unread): restore a finished, read agent's attention so it shows as unread.
 export const AgentMarkUnreadRequestMessageSchema = z.object({
   type: z.literal("agent.mark_unread.request"),
@@ -4149,6 +4163,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ProviderSubagentTimelineRequestMessageSchema,
   SetAgentTimelineSubscriptionRequestMessageSchema,
   AgentForkContextRequestMessageSchema,
+  AgentSteerOnlyRequestMessageSchema, // PATCH(steer-only)
   AgentMarkUnreadRequestMessageSchema, // PATCH(agent-mark-unread)
   SetAgentModeRequestMessageSchema,
   SetAgentModelRequestMessageSchema,
@@ -4637,6 +4652,8 @@ export const ServerInfoStatusPayloadSchema = z
         agentForkContext: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
         agentForkContextCursor: z.boolean().optional(),
+        // PATCH(steer-only): the daemon handles agent.steer_only.request.
+        agentSteerOnly: z.boolean().optional(),
         // PATCH(agent-mark-unread): the daemon handles agent.mark_unread.request.
         agentMarkUnread: z.boolean().optional(),
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.
@@ -6038,6 +6055,19 @@ export const AgentForkContextResponseMessageSchema = z.object({
     itemCount: z.number().int().nonnegative(),
     boundaryMessageId: z.string().nullable(),
     boundaryCursor: AgentTimelineCursorSchema.nullable().optional(),
+    error: z.string().nullable(),
+  }),
+});
+
+// PATCH(steer-only): a null `delivery` comes with the `reason` the agent was left untouched. An
+// `error` means the request failed, and whether the message was delivered is not known.
+export const AgentSteerOnlyResponseMessageSchema = z.object({
+  type: z.literal("agent.steer_only.response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    delivery: z.enum(["steered"]).nullable(),
+    reason: z.string().nullable(),
     error: z.string().nullable(),
   }),
 });
@@ -8627,6 +8657,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SetAgentTimelineSubscriptionResponseMessageSchema,
   AgentAttentionRequiredMessageSchema,
   AgentForkContextResponseMessageSchema,
+  AgentSteerOnlyResponseMessageSchema, // PATCH(steer-only)
   AgentMarkUnreadResponseMessageSchema, // PATCH(agent-mark-unread)
   CancelAgentResponseMessageSchema,
   ClearAgentAttentionResponseMessageSchema,
@@ -8877,6 +8908,7 @@ export type AgentTimelineListPromptsResponseMessage = z.infer<
   typeof AgentTimelineListPromptsResponseMessageSchema
 >;
 export type AgentForkContextResponseMessage = z.infer<typeof AgentForkContextResponseMessageSchema>;
+export type AgentSteerOnlyResponseMessage = z.infer<typeof AgentSteerOnlyResponseMessageSchema>; // PATCH(steer-only)
 export type AgentMarkUnreadResponseMessage = z.infer<typeof AgentMarkUnreadResponseMessageSchema>; // PATCH(agent-mark-unread)
 export type CancelAgentResponseMessage = z.infer<typeof CancelAgentResponseMessageSchema>;
 export type SendAgentMessageResponseMessage = z.infer<typeof SendAgentMessageResponseMessageSchema>;
@@ -9022,6 +9054,7 @@ export type ProjectSuggestion = z.infer<typeof ProjectSuggestionSchema>;
 export type ProjectSuggestionsResponse = z.infer<typeof ProjectSuggestionsResponseSchema>;
 export type FetchAgentRequestMessage = z.infer<typeof FetchAgentRequestMessageSchema>;
 export type AgentForkContextRequestMessage = z.infer<typeof AgentForkContextRequestMessageSchema>;
+export type AgentSteerOnlyRequestMessage = z.infer<typeof AgentSteerOnlyRequestMessageSchema>; // PATCH(steer-only)
 export type AgentMarkUnreadRequestMessage = z.infer<typeof AgentMarkUnreadRequestMessageSchema>; // PATCH(agent-mark-unread)
 export type SendAgentMessageRequest = z.infer<typeof SendAgentMessageRequestSchema>;
 export type AgentProviderSwitchRequest = z.infer<typeof AgentProviderSwitchRequestSchema>;

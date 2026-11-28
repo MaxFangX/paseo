@@ -375,6 +375,7 @@ import { runGitCommand } from "../utils/run-git-command.js";
 import { CreateAgentLifecycleDispatch } from "./agent/create-agent-lifecycle-dispatch.js";
 import { resolveWorktreeSourceCwd } from "./workspace-source.js";
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
+import { buildAgentSteerOnlyResponse } from "./agent/steer-only.js"; // PATCH(steer-only)
 
 type ProviderSubagentManagerEvent = Extract<
   AgentManagerEvent,
@@ -3587,6 +3588,8 @@ export class Session {
         return this.handleAgentTimelineSubscription(msg, source);
       case "agent.fork_context.request":
         return this.handleAgentForkContextRequest(msg);
+      case "agent.steer_only.request": // PATCH(steer-only)
+        return this.handleAgentSteerOnlyRequest(msg);
       case "agent.mark_unread.request": // PATCH(agent-mark-unread)
         return this.handleAgentMarkUnreadRequest(msg);
       default:
@@ -10123,6 +10126,30 @@ export class Session {
         source,
       );
     }
+  }
+
+  // PATCH(steer-only)
+  private async handleAgentSteerOnlyRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.steer_only.request" }>,
+  ): Promise<void> {
+    const resolved = await this.resolveAgentIdentifier(msg.agentId);
+    const payload = resolved.ok
+      ? await buildAgentSteerOnlyResponse(
+          {
+            agentManager: this.agentManager,
+            agentStorage: this.agentStorage,
+            logger: this.sessionLogger,
+          },
+          { ...msg, agentId: resolved.agentId },
+        )
+      : {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          delivery: null,
+          reason: null,
+          error: resolved.error,
+        };
+    this.emit({ type: "agent.steer_only.response", payload });
   }
 
   // PATCH(agent-mark-unread)

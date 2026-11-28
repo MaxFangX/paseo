@@ -631,6 +631,16 @@ export type ActiveTurnSteerDispatchResult =
   | { status: "inactive" | "steered" | "busy" }
   | { status: "replaced"; iterator: AsyncGenerator<AgentStreamEvent> };
 
+// PATCH(steer-only): `reason` says why the agent was left alone.
+export type SteerOnlyResult = { steered: true } | { steered: false; reason: string };
+
+/** PATCH(steer-only): the reason an agent with no turn to join was not steered. */
+export const NO_TURN_RUNNING = "no turn is running";
+
+function notSteered(reason: string): SteerOnlyResult {
+  return { steered: false, reason };
+}
+
 export interface AgentPromptSubmissionOptions extends AgentRunOptions {
   /** Daemon timeline metadata for uploaded image attachments; never forwarded to providers. */
   uploadedImages?: readonly UploadedImage[];
@@ -5767,6 +5777,59 @@ export class AgentManager {
       throw new AgentTurnChangedError("Active turn changed before steering could be delivered");
     }
     return result;
+  }
+
+  // PATCH(steer-only): joins the running turn or leaves the agent exactly as it is; see
+  // steer-only.ts. Unlike steerOrReplaceActiveTurn, a refused steer replaces nothing, and a
+  // waiting permission prompt is neither denied nor steered past.
+  async steerOnly(
+    agentId: string,
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): Promise<SteerOnlyResult> {
+    if (!this.agents.get(agentId)?.session) {
+      return notSteered(NO_TURN_RUNNING);
+    }
+    // A starting turn has no id to steer yet. Then count what the provider already reported:
+    // a turn that ended, or a permission prompt it asked.
+    await this.runs.waitForForegroundStart(agentId);
+    await this.drainSessionEvents(agentId);
+    const agent = this.requireSessionAgent(agentId);
+    if (!(agent.activeForegroundTurnId ?? agent.activeTurnId)) {
+      return notSteered(NO_TURN_RUNNING);
+    }
+    // Steered, the command would join the turn as text; run as a plain send runs it, it would
+    // act on an agent in the middle of a turn.
+    if (this.runsOutOfBand(agent, prompt)) {
+      return notSteered("the command runs only on an idle agent");
+    }
+    if (!agent.session.steerActiveTurn) {
+      return notSteered(`${agent.provider} cannot be steered`);
+    }
+    if (agent.pendingPermissions.size > 0) {
+      return notSteered("a permission prompt is waiting");
+    }
+
+    try {
+      const admission = await this.steerAgentRun(agentId, prompt, options);
+      return admission.status === "accepted"
+        ? { steered: true }
+        : notSteered("the running turn refused it");
+    } catch (error) {
+      // The turn ended or changed before the provider took the steer, so nothing was sent.
+      if (error instanceof AgentTurnChangedError) {
+        return notSteered(error.message);
+      }
+      throw error;
+    }
+  }
+
+  // PATCH(steer-only): whether the provider handles `prompt` outside a turn, as tryRunOutOfBand
+  // decides it.
+  private runsOutOfBand(agent: ActiveManagedAgent, prompt: AgentPromptInput): boolean {
+    const agentMessage = typeof prompt === "string" ? parseAgentMessage(prompt) : null;
+    const command = agentMessage?.source ? agentMessage.text : prompt;
+    return Boolean(agent.session.tryHandleOutOfBand?.(command));
   }
 
   async steerOrReplaceActiveTurn(

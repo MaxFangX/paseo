@@ -3021,6 +3021,32 @@ export class DaemonClientCore {
     }
   }
 
+  // PATCH(steer-only): puts a message into the agent's running turn, or leaves the agent
+  // untouched and says why. It never replaces a turn or answers a permission prompt.
+  async sendWithoutInterrupting(
+    agentId: string,
+    text: string,
+    options: Pick<SendMessageOptions, "sourceAgentId" | "messageId" | "images"> = {},
+  ): Promise<{ delivery: "steered" } | { delivery: null; reason: string; hostUnsupported?: true }> {
+    // A host without the request would not answer it, and must not be sent a plain send.
+    if (this.lastServerInfoMessage?.features?.agentSteerOnly !== true) {
+      return {
+        delivery: null,
+        reason: "the Paseo host does not support steer-only yet",
+        hostUnsupported: true,
+      };
+    }
+    const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.steer_only.response">({
+      message: { type: "agent.steer_only.request", agentId, text, ...options },
+    });
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    return payload.delivery
+      ? { delivery: payload.delivery }
+      : { delivery: null, reason: payload.reason ?? "the agent was left as it was" };
+  }
+
   // PATCH(agent-mark-unread)
   async markAgentUnread(agentId: string): Promise<void> {
     const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.mark_unread.response">(

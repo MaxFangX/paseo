@@ -12,6 +12,12 @@ import type {
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { reportSendNotice } from "./send-notice.js"; // PATCH(cold-send)
+import {
+  GENTLE_BEHAVIORS,
+  isGentleBehavior,
+  sendWithoutInterrupting,
+  type GentleBehavior,
+} from "./send-steer-only.js"; // PATCH(steer-only)
 
 /** Result type for agent send command */
 export interface AgentSendResult {
@@ -34,7 +40,7 @@ export const agentSendSchema: OutputSchema<AgentSendResult> = {
 };
 
 export interface AgentSendOptions extends CommandOptions {
-  behavior?: AgentActiveTurnBehavior;
+  behavior?: AgentActiveTurnBehavior | GentleBehavior; // PATCH(steer-only)
   wait?: boolean;
   image?: string[];
   prompt?: string;
@@ -52,8 +58,10 @@ export function addSendOptions(cmd: Command): Command {
     .addOption(
       new Option(
         "--behavior <behavior>",
-        "From an agent (PASEO_AGENT_ID set): steer (default) joins the running turn or waits until it ends if the provider cannot steer, queue waits for the running turn to end, interrupt replaces it. From a person: interrupt (default), steer, or queue",
-      ).choices(["queue", "steer", "interrupt"]),
+        "From an agent (PASEO_AGENT_ID set): steer (default) joins the running turn or waits until it ends if the provider cannot steer, queue waits for the running turn to end, interrupt replaces it. From a person: interrupt (default), steer, or queue. " +
+          // PATCH(steer-only)
+          "steer-only joins a running turn, or fails with 'not steered: <reason>' and leaves the agent untouched",
+      ).choices(["queue", "steer", "interrupt", ...GENTLE_BEHAVIORS]),
     )
     .option("--no-wait", "Return immediately without waiting for completion");
 }
@@ -222,11 +230,14 @@ export async function runSendCommand(
 
     const sourceAgentId = process.env.PASEO_AGENT_ID?.trim() || undefined;
     // Send the message
-    const receipt = await client.sendAgentMessage(agentIdArg, promptInput, {
-      images,
-      sourceAgentId,
-      activeTurnBehavior: options.behavior,
-    });
+    const { behavior } = options;
+    const receipt = isGentleBehavior(behavior)
+      ? await sendWithoutInterrupting(client, agentIdArg, promptInput, { images, sourceAgentId }) // PATCH(steer-only)
+      : await client.sendAgentMessage(agentIdArg, promptInput, {
+          images,
+          sourceAgentId,
+          activeTurnBehavior: behavior,
+        });
     const notice = reportSendNotice(receipt.notice, options); // PATCH(cold-send)
 
     // If --no-wait, return immediately

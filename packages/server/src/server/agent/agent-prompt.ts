@@ -471,7 +471,8 @@ function createStartAbortError(reason: unknown): Error {
   return Object.assign(new Error(message), { name: "AbortError" });
 }
 
-async function resolvePromptSource(
+// PATCH(steer-only): exported for steer-only.ts.
+export async function resolvePromptSource(
   source: AgentPromptSource | undefined,
   manager: Pick<AgentManager, "getAgent">,
   storage: AgentStorage,
