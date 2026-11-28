@@ -282,7 +282,8 @@ export async function waitForAgentRunStartWithTimeout(
   }
 }
 
-async function resolvePromptSource(
+// PATCH(steer-only): exported for steer-only.ts.
+export async function resolvePromptSource(
   source: AgentPromptSource | undefined,
   manager: Pick<AgentManager, "getAgent">,
   storage: AgentStorage,

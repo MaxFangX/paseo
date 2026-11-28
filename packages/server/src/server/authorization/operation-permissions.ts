@@ -19,6 +19,7 @@ const INBOUND_PERMISSION = {
   "agent.detach.request": "workspace.write",
   "agent.fork_context.request": "workspace.read",
   "agent.fork_native.request": "workspace.write", // PATCH(native-fork)
+  "agent.steer_only.request": ["workspace.write", "hub.execute"], // PATCH(steer-only)
   "agent.move.request": "workspace.write", // PATCH(agent-move)
   "agent.mark_unread.request": "workspace.write", // PATCH(agent-mark-unread)
   "agent.provider_subagents.list.request": "workspace.read",
@@ -245,6 +246,7 @@ const OUTBOUND_PERMISSION = {
   "agent.detach.response": "workspace.write",
   "agent.fork_context.response": "workspace.read",
   "agent.fork_native.response": "workspace.write", // PATCH(native-fork)
+  "agent.steer_only.response": ["workspace.write", "hub.execute"], // PATCH(steer-only)
   "agent.move.response": "workspace.write", // PATCH(agent-move)
   "agent.mark_unread.response": "workspace.write", // PATCH(agent-mark-unread)
   "agent.provider_subagents.list.response": "workspace.read",

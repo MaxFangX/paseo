@@ -356,6 +356,13 @@ export type ActiveTurnSteerDispatchResult =
   | { status: "inactive" | "steered" }
   | { status: "replaced"; iterator: AsyncGenerator<AgentStreamEvent> };
 
+// PATCH(steer-only): `reason` says why the agent was left alone.
+export type SteerOnlyResult = { steered: true } | { steered: false; reason: string };
+
+function notSteered(reason: string): SteerOnlyResult {
+  return { steered: false, reason };
+}
+
 function stripSteerOptions(options?: AgentSteerOptions): AgentRunOptions | undefined {
   if (!options) return undefined;
   const { clearPendingPermissions: _, ...runOptions } = options;
@@ -2877,6 +2884,48 @@ export class AgentManager {
       throw new Error("Active turn changed before steering could be delivered");
     }
     return result;
+  }
+
+  // PATCH(steer-only): joins the running turn or leaves the agent exactly as it is; see
+  // steer-only.ts. Unlike steerOrReplaceActiveTurn, a refused steer replaces nothing, and a
+  // waiting permission prompt is neither denied nor steered past.
+  async steerOnly(
+    agentId: string,
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): Promise<SteerOnlyResult> {
+    const snapshot = this.agents.get(agentId);
+    const expectedTurnId = snapshot?.activeForegroundTurnId ?? snapshot?.activeTurnId;
+    if (!snapshot?.session || !expectedTurnId) {
+      return notSteered("no turn is running");
+    }
+    const agent = this.requireSessionAgent(agentId);
+    if (!agent.session.steerActiveTurn) {
+      return notSteered(`${agent.provider} cannot be steered`);
+    }
+
+    let delivering = false;
+    try {
+      return await this.runSteerAdmission(agent, expectedTurnId, async () => {
+        if (agent.pendingPermissions.size > 0) {
+          return notSteered("a permission prompt is waiting");
+        }
+        delivering = true;
+        const admission = await agent.session.steerActiveTurn!(prompt, {
+          ...options,
+          expectedTurnId,
+        });
+        if (admission.status !== "accepted") {
+          return notSteered("the running turn refused it");
+        }
+        await this.recordAcceptedSteer(agent, prompt, options?.clientMessageId, expectedTurnId);
+        return { steered: true };
+      });
+    } catch (error) {
+      // An admission that fails before delivery, as when the turn ends first, sent nothing.
+      if (delivering) throw error;
+      return notSteered(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async steerOrReplaceActiveTurn(

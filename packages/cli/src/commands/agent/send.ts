@@ -11,6 +11,7 @@ import type {
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { reportSendNotice } from "./send-notice.js"; // PATCH(cold-send)
+import { sendSteerOnly } from "./send-steer-only.js"; // PATCH(steer-only)
 
 /** Result type for agent send command */
 export interface AgentSendResult {
@@ -31,7 +32,7 @@ export const agentSendSchema: OutputSchema<AgentSendResult> = {
 };
 
 export interface AgentSendOptions extends CommandOptions {
-  behavior?: ActiveTurnBehavior;
+  behavior?: ActiveTurnBehavior | "steer-only"; // PATCH(steer-only)
   wait?: boolean;
   image?: string[];
   prompt?: string;
@@ -49,8 +50,11 @@ export function addSendOptions(cmd: Command): Command {
     .addOption(
       new Option(
         "--behavior <behavior>",
-        "Active-turn behavior (agent default: steer; otherwise: interrupt)",
-      ).choices(["interrupt", "steer"]),
+        // PATCH(steer-only)
+        "Active-turn behavior (agent default: steer; otherwise: interrupt). " +
+          "steer-only joins a running turn or fails with 'not steered: <reason>', " +
+          "leaving the agent untouched",
+      ).choices(["interrupt", "steer", "steer-only"]),
     )
     .option("--no-wait", "Return immediately without waiting for completion");
 }
@@ -203,11 +207,14 @@ export async function runSendCommand(
 
     const sourceAgentId = process.env.PASEO_AGENT_ID?.trim() || undefined;
     // Send the message
-    const receipt = await client.sendAgentMessage(agentIdArg, promptInput, {
-      images,
-      sourceAgentId,
-      activeTurnBehavior: options.behavior ?? (sourceAgentId ? "steer" : "interrupt"),
-    });
+    const receipt =
+      options.behavior === "steer-only"
+        ? await sendSteerOnly(client, agentIdArg, promptInput, { images, sourceAgentId }) // PATCH(steer-only)
+        : await client.sendAgentMessage(agentIdArg, promptInput, {
+            images,
+            sourceAgentId,
+            activeTurnBehavior: options.behavior ?? (sourceAgentId ? "steer" : "interrupt"),
+          });
     const notice = reportSendNotice(receipt.notice, options); // PATCH(cold-send)
 
     // If --no-wait, return immediately

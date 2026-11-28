@@ -134,6 +134,7 @@ import {
   createForkedAgent,
   type NativeForkDeps,
 } from "./agent/native-fork.js"; // PATCH(native-fork)
+import { buildAgentSteerOnlyResponse } from "./agent/steer-only.js"; // PATCH(steer-only)
 import { buildAgentMoveResponse } from "./agent/move-agent.js"; // PATCH(agent-move)
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
@@ -2746,6 +2747,8 @@ export class Session {
         return this.handleAgentRewindRequest(msg, source);
       case "agent.fork_native.request": // PATCH(native-fork)
         return this.handleAgentForkNativeRequest(msg);
+      case "agent.steer_only.request": // PATCH(steer-only)
+        return this.handleAgentSteerOnlyRequest(msg);
       case "agent.move.request": // PATCH(agent-move)
         return this.handleAgentMoveRequest(msg);
       case "agent.mark_unread.request": // PATCH(agent-mark-unread)
@@ -8276,6 +8279,30 @@ export class Session {
       type: "agent.mark_unread.response",
       payload: { requestId, agentId, success: error === null, error },
     });
+  }
+
+  // PATCH(steer-only)
+  private async handleAgentSteerOnlyRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.steer_only.request" }>,
+  ): Promise<void> {
+    const resolved = await this.resolveAgentIdentifier(msg.agentId);
+    const payload = resolved.ok
+      ? await buildAgentSteerOnlyResponse(
+          {
+            agentManager: this.agentManager,
+            agentStorage: this.agentStorage,
+            logger: this.sessionLogger,
+          },
+          { ...msg, agentId: resolved.agentId },
+        )
+      : {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          steered: false,
+          reason: null,
+          error: resolved.error,
+        };
+    this.emit({ type: "agent.steer_only.response", payload });
   }
 
   // PATCH(native-fork)

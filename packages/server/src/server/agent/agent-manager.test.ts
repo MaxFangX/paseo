@@ -12398,3 +12398,155 @@ test("a deferred-echo steer gets its row when the provider reads it, not when it
     rmSync(workdir, { recursive: true, force: true });
   }
 });
+
+// PATCH(steer-only): an agent on `session`, mid-turn unless `idle`.
+async function steerOnlyFixture(
+  session: AgentSession,
+  options: { idle?: boolean } = {},
+): Promise<{ manager: AgentManager; agentId: string }> {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-steer-only-"));
+  const client = new (class extends TestAgentClient {
+    override async createSession(): Promise<AgentSession> {
+      return session;
+    }
+  })();
+  const manager = new AgentManager({ clients: { codex: client }, logger });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  onTestFinished(async () => {
+    await manager.closeAgent(agent.id).catch(() => undefined);
+    rmSync(workdir, { recursive: true, force: true });
+  });
+  if (!options.idle) {
+    const run = manager.streamAgent(agent.id, "initial");
+    void (async () => {
+      for await (const _event of run) {
+      }
+    })();
+    await manager.waitForAgentRunStart(agent.id);
+  }
+  return { manager, agentId: agent.id };
+}
+
+// PATCH(steer-only)
+test("steer-only joins the running turn", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session);
+
+  await expect(
+    manager.steerOnly(agentId, "hello", { clientMessageId: "hello-client" }),
+  ).resolves.toEqual({ steered: true });
+
+  expect(session).toMatchObject({ steerCount: 1, startCount: 1, interruptCount: 0 });
+  expect(manager.getTimeline(agentId)).toContainEqual(
+    expect.objectContaining({ type: "user_message", text: "hello" }),
+  );
+});
+
+// PATCH(steer-only)
+test("steer-only leaves a turn that refuses the steer running", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  session.steerResult = "unavailable";
+  const { manager, agentId } = await steerOnlyFixture(session);
+
+  await expect(manager.steerOnly(agentId, "hello")).resolves.toEqual({
+    steered: false,
+    reason: "the running turn refused it",
+  });
+
+  expect(session).toMatchObject({ steerCount: 1, startCount: 1, interruptCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
+});
+
+// PATCH(steer-only)
+test("steer-only starts no turn on an idle agent", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session, { idle: true });
+
+  await expect(manager.steerOnly(agentId, "hello")).resolves.toEqual({
+    steered: false,
+    reason: "no turn is running",
+  });
+
+  expect(session).toMatchObject({ steerCount: 0, startCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("idle");
+});
+
+// PATCH(steer-only)
+test("steer-only leaves a waiting permission prompt alone", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session);
+  session.pushEvent({
+    type: "permission_requested",
+    provider: "codex",
+    request: { id: "perm-1", provider: "codex", kind: "tool", name: "Read file" },
+    turnId: "active-turn-1",
+  });
+
+  await expect(manager.steerOnly(agentId, "hello")).resolves.toEqual({
+    steered: false,
+    reason: "a permission prompt is waiting",
+  });
+
+  expect(session).toMatchObject({ steerCount: 0, startCount: 1, interruptCount: 0 });
+  expect(manager.getPendingPermissions(agentId)).toMatchObject([{ id: "perm-1" }]);
+});
+
+// PATCH(steer-only)
+test("steer-only leaves a provider that cannot steer running", async () => {
+  const session = new UnsupportedSteeringSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session);
+
+  await expect(manager.steerOnly(agentId, "hello")).resolves.toEqual({
+    steered: false,
+    reason: "codex cannot be steered",
+  });
+
+  expect(session).toMatchObject({ startCount: 1, interruptCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
+});
+
+// PATCH(steer-only)
+test("steer-only sends nothing when the turn ends before its admission", async () => {
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  class HeldFirstSteerSession extends SteeringTestSession {
+    override async steerActiveTurn(): Promise<import("./agent-sdk-types.js").SteerResult> {
+      this.steerCount += 1;
+      entered.resolve();
+      await release.promise;
+      return { status: "accepted" };
+    }
+  }
+  const session = new HeldFirstSteerSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session);
+
+  // The second steer queues behind the first, and the turn ends while it waits.
+  const first = manager.steerOnly(agentId, "first");
+  await entered.promise;
+  const second = manager.steerOnly(agentId, "second");
+  session.pushEvent({ type: "turn_completed", provider: "codex", turnId: "active-turn-1" });
+  release.resolve();
+
+  await expect(first).resolves.toEqual({ steered: true });
+  await expect(second).resolves.toEqual({
+    steered: false,
+    reason: "Active turn changed before steering could be delivered",
+  });
+  expect(session).toMatchObject({ steerCount: 1, startCount: 1, interruptCount: 0 });
+});
+
+// PATCH(steer-only)
+test("steer-only fails when the provider cannot say whether the steer was delivered", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  session.steerResult = new Error("connection lost after delivery");
+  const { manager, agentId } = await steerOnlyFixture(session);
+
+  await expect(manager.steerOnly(agentId, "hello")).rejects.toThrow(
+    "connection lost after delivery",
+  );
+
+  expect(session).toMatchObject({ startCount: 1, interruptCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
+});
