@@ -10,7 +10,12 @@ import {
 it("accepts a steer-only request from a person or from an agent", () => {
   const request = { type: "agent.steer_only.request", requestId: "steer-1", agentId: "agent-1" };
   const fromPerson = { ...request, text: "hello" };
-  const fromAgent = { ...fromPerson, sourceAgentId: "sender-1", messageId: "message-1" };
+  const fromAgent = {
+    ...fromPerson,
+    sourceAgentId: "sender-1",
+    messageId: "message-1",
+    startWhenIdle: true,
+  };
 
   expect(SessionInboundMessageSchema.parse(fromPerson)).toEqual(fromPerson);
   expect(SessionInboundMessageSchema.parse(fromAgent)).toEqual(fromAgent);
@@ -22,7 +27,7 @@ it("carries an agent left alone as a reason, with no error", () => {
     payload: {
       requestId: "steer-1",
       agentId: "agent-1",
-      steered: false,
+      delivery: null,
       reason: "no turn is running",
       error: null,
     },

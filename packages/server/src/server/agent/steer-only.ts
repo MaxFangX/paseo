@@ -6,7 +6,9 @@
 // permission prompt. An unattended sender such as a notifier must do neither, and cannot see
 // those states from outside to steer around them.
 //
-// So this send never loads, unarchives or wakes an agent, and reports why it left one alone.
+// By default it never loads, unarchives or wakes an agent, and reports why it left one alone.
+// Asked to `startWhenIdle`, it loads the agent and starts a turn on it when nothing is under
+// way. An archived agent stays archived either way.
 import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import type {
@@ -14,16 +16,71 @@ import type {
   AgentSteerOnlyResponseMessage,
 } from "@getpaseo/protocol/messages";
 
+import { ensureAgentLoaded, type AgentLoaderManager } from "./agent-loading.js";
 import { prepareAgentMessage } from "./agent-messages/index.js";
-import type { AgentManager } from "./agent-manager.js";
+import { NO_TURN_RUNNING, type AgentManager } from "./agent-manager.js";
 import { resolvePromptSource } from "./agent-prompt.js";
+import type { AgentPromptInput, AgentRunOptions, AgentStreamEvent } from "./agent-sdk-types.js";
 import type { AgentStorage } from "./agent-storage.js";
 import { buildAgentPrompt } from "./prompt-attachments.js";
 
+/** How long a started turn may take to get under way, as for any send. */
+const RUN_START_TIMEOUT_MS = 60_000;
+
 export interface SteerOnlyDeps {
-  agentManager: Pick<AgentManager, "getAgent" | "steerOnly">;
+  agentManager: AgentLoaderManager &
+    Pick<AgentManager, "steerOnly" | "startIfIdle" | "waitForAgentRunStart">;
   agentStorage: AgentStorage;
   logger: Logger;
+}
+
+type Delivery = { delivery: "steered" | "started" } | { delivery: null; reason: string };
+
+function leftAlone(reason: string): Delivery {
+  return { delivery: null, reason };
+}
+
+/** Events reach clients through the manager's subscribers; the run only has to be consumed. */
+async function drain(run: AsyncGenerator<AgentStreamEvent>): Promise<void> {
+  for await (const _event of run) {
+    // Consumed for its side effects.
+  }
+}
+
+async function deliver(input: {
+  deps: SteerOnlyDeps;
+  agentId: string;
+  prompt: AgentPromptInput;
+  runOptions: AgentRunOptions;
+  startWhenIdle: boolean;
+}): Promise<Delivery> {
+  const { deps, agentId, prompt, runOptions, startWhenIdle } = input;
+  if (startWhenIdle) {
+    if ((await deps.agentStorage.get(agentId))?.archivedAt) {
+      return leftAlone("the agent is archived");
+    }
+    await ensureAgentLoaded(agentId, deps);
+  }
+
+  const steer = await deps.agentManager.steerOnly(agentId, prompt, runOptions);
+  if (steer.steered) {
+    return { delivery: "steered" };
+  }
+  if (!startWhenIdle || steer.reason !== NO_TURN_RUNNING) {
+    return leftAlone(steer.reason);
+  }
+
+  const run = deps.agentManager.startIfIdle(agentId, prompt, runOptions);
+  if (!run) {
+    return leftAlone("a turn is starting or ending");
+  }
+  void drain(run).catch((error) => {
+    deps.logger.error({ err: error, agentId }, "Agent stream failed");
+  });
+  await deps.agentManager.waitForAgentRunStart(agentId, {
+    signal: AbortSignal.timeout(RUN_START_TIMEOUT_MS),
+  });
+  return { delivery: "started" };
 }
 
 /** Answers a steer-only request whose `agentId` is already resolved. */
@@ -44,15 +101,19 @@ export async function buildAgentSteerOnlyResponse(
       source,
       msg.messageId ?? randomUUID(),
     );
-    const result = await deps.agentManager.steerOnly(agentId, prompt, {
-      clientMessageId: messageId,
+    const result = await deliver({
+      deps,
+      agentId,
+      prompt,
+      runOptions: { clientMessageId: messageId },
+      startWhenIdle: msg.startWhenIdle === true,
     });
     deps.logger.info({ agentId, ...result }, "agent.steer_only");
-    const reason = result.steered ? null : result.reason;
-    return { requestId, agentId, steered: result.steered, reason, error: null };
+    const reason = result.delivery ? null : result.reason;
+    return { requestId, agentId, delivery: result.delivery, reason, error: null };
   } catch (error) {
     deps.logger.error({ err: error, agentId }, "Failed to handle agent.steer_only.request");
     const message = error instanceof Error ? error.message : String(error);
-    return { requestId, agentId, steered: false, reason: null, error: message };
+    return { requestId, agentId, delivery: null, reason: null, error: message };
   }
 }

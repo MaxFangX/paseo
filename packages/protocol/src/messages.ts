@@ -1970,7 +1970,8 @@ export const AgentForkNativeRequestMessageSchema = AgentForkContextRequestMessag
 });
 
 // PATCH(steer-only): put a message into the agent's running turn, or do nothing. Unlike a send
-// that steers, it never starts or replaces a turn and never answers a permission prompt.
+// that steers, it never replaces a turn and never answers a permission prompt. It starts a turn
+// only when asked to with `startWhenIdle`, and then only on an agent with nothing under way.
 export const AgentSteerOnlyRequestMessageSchema = z.object({
   type: z.literal("agent.steer_only.request"),
   requestId: z.string(),
@@ -1981,6 +1982,7 @@ export const AgentSteerOnlyRequestMessageSchema = z.object({
   sourceAgentId: z.string().min(1).optional(),
   messageId: z.string().optional(),
   images: z.array(ImageAttachmentSchema).optional(),
+  startWhenIdle: z.boolean().optional(),
 });
 
 // PATCH(agent-move): move an agent into another workspace of this daemon. The agent keeps its
@@ -4994,14 +4996,14 @@ export const AgentForkNativeResponseMessageSchema = z.object({
   }),
 });
 
-// PATCH(steer-only): `reason` says why the agent was left untouched. An `error` means the
-// request failed, and whether the message was delivered is not known.
+// PATCH(steer-only): a null `delivery` comes with the `reason` the agent was left untouched. An
+// `error` means the request failed, and whether the message was delivered is not known.
 export const AgentSteerOnlyResponseMessageSchema = z.object({
   type: z.literal("agent.steer_only.response"),
   payload: z.object({
     requestId: z.string(),
     agentId: z.string(),
-    steered: z.boolean(),
+    delivery: z.enum(["steered", "started"]).nullable(),
     reason: z.string().nullable(),
     error: z.string().nullable(),
   }),

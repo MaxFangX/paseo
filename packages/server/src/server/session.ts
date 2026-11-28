@@ -8298,7 +8298,7 @@ export class Session {
       : {
           requestId: msg.requestId,
           agentId: msg.agentId,
-          steered: false,
+          delivery: null,
           reason: null,
           error: resolved.error,
         };

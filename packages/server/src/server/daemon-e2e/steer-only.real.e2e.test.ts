@@ -1,8 +1,9 @@
 // PATCH(steer-only): fork-only module.
 //
 // Real-provider proof that a steer-only send joins a running turn without disturbing it, and
-// leaves an idle agent and a turn that refuses the steer exactly as they were. Uses the locally
-// logged-in `claude` and `codex` CLIs, as native-fork.real.e2e.test.ts does.
+// leaves an idle agent and a turn that refuses the steer exactly as they were; and that, asked
+// to, it starts an idle agent but not an archived one. Uses the locally logged-in `claude` and
+// `codex` CLIs, as native-fork.real.e2e.test.ts does.
 import pino from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -142,10 +143,9 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - steer-only", (spec) => {
 
       try {
         // Idle: nothing to join, and no turn starts.
-        await expect(harness.client.steerAgentOnly(agent.id, STEER_PROMPT)).resolves.toEqual({
-          steered: false,
-          reason: "no turn is running",
-        });
+        await expect(
+          harness.client.sendWithoutInterrupting(agent.id, STEER_PROMPT),
+        ).resolves.toEqual({ delivery: null, reason: "no turn is running" });
         expect((await harness.client.fetchAgent({ agentId: agent.id }))?.agent.status).toBe("idle");
         expect(await fetchTimelineItems(harness.client, agent.id)).toEqual([]);
 
@@ -155,14 +155,15 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - steer-only", (spec) => {
         // Refused: the turn runs on.
         if (spec.refusedPrompt) {
           await expect(
-            harness.client.steerAgentOnly(agent.id, spec.refusedPrompt),
-          ).resolves.toEqual({ steered: false, reason: "the running turn refused it" });
+            harness.client.sendWithoutInterrupting(agent.id, spec.refusedPrompt),
+          ).resolves.toEqual({ delivery: null, reason: "the running turn refused it" });
         }
 
         // Steered: the message joins the turn, which finishes its own work as well.
-        await expect(harness.client.steerAgentOnly(agent.id, STEER_PROMPT)).resolves.toEqual({
-          steered: true,
-        });
+        // Asked to start an idle agent, it still only steers one whose turn runs.
+        await expect(
+          harness.client.sendWithoutInterrupting(agent.id, STEER_PROMPT, { startWhenIdle: true }),
+        ).resolves.toEqual({ delivery: "steered" });
         expect((await harness.client.fetchAgent({ agentId: agent.id }))?.agent.status).toBe(
           "running",
         );
@@ -185,5 +186,45 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - steer-only", (spec) => {
       }
     },
     TURN_TIMEOUT_MS + 120_000,
+  );
+
+  test(
+    "asked to, starts an idle agent, and leaves an archived one archived",
+    async () => {
+      const cwd = tmpRewindCwd(`daemon-real-${spec.provider}-steer-or-start-`);
+      const agent = await harness.client.createAgent({
+        cwd,
+        title: `${spec.provider}-steer-or-start`,
+        provider: spec.provider,
+        ...spec.config,
+      });
+      const prompt = `Reply exactly: ${STEER_TOKEN}`;
+
+      try {
+        await expect(
+          harness.client.sendWithoutInterrupting(agent.id, prompt, { startWhenIdle: true }),
+        ).resolves.toEqual({ delivery: "started" });
+        const finish = await harness.client.waitForFinish(agent.id, TURN_TIMEOUT_MS);
+        expect(finish.status).toBe("idle");
+        expect(finish.final?.lastError).toBeUndefined();
+
+        const items = await fetchTimelineItems(harness.client, agent.id);
+        expect(userTexts(items)).toEqual([prompt]);
+        expect(textByRole(items, "assistant_message")).toContain(STEER_TOKEN);
+
+        await harness.client.archiveAgent(agent.id);
+        await expect(
+          harness.client.sendWithoutInterrupting(agent.id, prompt, { startWhenIdle: true }),
+        ).resolves.toEqual({ delivery: null, reason: "the agent is archived" });
+        expect((await harness.client.fetchAgent({ agentId: agent.id }))?.agent.archivedAt).toEqual(
+          expect.any(String),
+        );
+        expect(userTexts(await fetchTimelineItems(harness.client, agent.id))).toEqual([prompt]);
+      } finally {
+        await harness.client.deleteAgent(agent.id).catch(() => undefined);
+        closeRewindSession({ cwd });
+      }
+    },
+    TURN_TIMEOUT_MS + 60_000,
   );
 });

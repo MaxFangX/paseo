@@ -3785,15 +3785,18 @@ export class DaemonClient {
   }
 
   // PATCH(steer-only): puts a message into the agent's running turn, or leaves the agent
-  // untouched and says why. It never starts or replaces a turn, or answers a permission prompt.
-  async steerAgentOnly(
+  // untouched and says why. It never replaces a turn or answers a permission prompt. With
+  // `startWhenIdle`, an agent with nothing under way starts a turn with the message.
+  async sendWithoutInterrupting(
     agentId: string,
     text: string,
-    options: Pick<SendMessageOptions, "sourceAgentId" | "messageId" | "images"> = {},
-  ): Promise<{ steered: true } | { steered: false; reason: string }> {
-    // A host without the request would not answer it, and must not be sent a plain steer.
+    options: Pick<SendMessageOptions, "sourceAgentId" | "messageId" | "images"> & {
+      startWhenIdle?: boolean;
+    } = {},
+  ): Promise<{ delivery: "steered" | "started" } | { delivery: null; reason: string }> {
+    // A host without the request would not answer it, and must not be sent a plain send.
     if (this.lastServerInfoMessage?.features?.agentSteerOnly !== true) {
-      return { steered: false, reason: "the Paseo host does not support steer-only yet" };
+      return { delivery: null, reason: "the Paseo host does not support steer-only yet" };
     }
     const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.steer_only.response">({
       message: { type: "agent.steer_only.request", agentId, text, ...options },
@@ -3801,9 +3804,9 @@ export class DaemonClient {
     if (payload.error) {
       throw new Error(payload.error);
     }
-    return payload.steered
-      ? { steered: true }
-      : { steered: false, reason: payload.reason ?? "the agent was left as it was" };
+    return payload.delivery
+      ? { delivery: payload.delivery }
+      : { delivery: null, reason: payload.reason ?? "the agent was left as it was" };
   }
 
   // PATCH(agent-move)

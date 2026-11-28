@@ -359,6 +359,9 @@ export type ActiveTurnSteerDispatchResult =
 // PATCH(steer-only): `reason` says why the agent was left alone.
 export type SteerOnlyResult = { steered: true } | { steered: false; reason: string };
 
+/** PATCH(steer-only): the reason an agent with no turn to join was not steered. */
+export const NO_TURN_RUNNING = "no turn is running";
+
 function notSteered(reason: string): SteerOnlyResult {
   return { steered: false, reason };
 }
@@ -2897,7 +2900,7 @@ export class AgentManager {
     const snapshot = this.agents.get(agentId);
     const expectedTurnId = snapshot?.activeForegroundTurnId ?? snapshot?.activeTurnId;
     if (!snapshot?.session || !expectedTurnId) {
-      return notSteered("no turn is running");
+      return notSteered(NO_TURN_RUNNING);
     }
     const agent = this.requireSessionAgent(agentId);
     if (!agent.session.steerActiveTurn) {
@@ -2926,6 +2929,25 @@ export class AgentManager {
       if (delivering) throw error;
       return notSteered(error instanceof Error ? error.message : String(error));
     }
+  }
+
+  // PATCH(steer-only): starts a turn only on an agent with nothing under way: no turn, its own
+  // or autonomous, none starting or being replaced, and no permission prompt waiting. Null
+  // otherwise. The check and streamAgent's claim on the run are one synchronous step, so no turn
+  // can start between them.
+  startIfIdle(
+    agentId: string,
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): AsyncGenerator<AgentStreamEvent> | null {
+    const agent = this.requireSessionAgent(agentId);
+    const idle =
+      (agent.lifecycle === "idle" || agent.lifecycle === "error") &&
+      !this.hasInFlightRun(agentId) &&
+      !agent.activeTurnId &&
+      !agent.pendingReplacement &&
+      agent.pendingPermissions.size === 0;
+    return idle ? this.streamAgent(agentId, prompt, options) : null;
   }
 
   async steerOrReplaceActiveTurn(

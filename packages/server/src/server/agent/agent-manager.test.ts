@@ -12550,3 +12550,51 @@ test("steer-only fails when the provider cannot say whether the steer was delive
   expect(session).toMatchObject({ startCount: 1, interruptCount: 0 });
   expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
 });
+
+// PATCH(steer-only)
+test("startIfIdle starts a turn on an agent with nothing under way", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session, { idle: true });
+
+  const run = manager.startIfIdle(agentId, "hello");
+  expect(run).not.toBeNull();
+  void (async () => {
+    for await (const _event of run!) {
+    }
+  })();
+  await manager.waitForAgentRunStart(agentId);
+
+  expect(session).toMatchObject({ startCount: 1, startPrompts: ["hello"], interruptCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
+});
+
+// PATCH(steer-only)
+test("startIfIdle leaves an agent alone while its turn runs or is still starting", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session, { idle: true });
+
+  // Claimed, but the provider has not said the turn started.
+  const first = manager.startIfIdle(agentId, "first");
+  expect(manager.startIfIdle(agentId, "second")).toBeNull();
+
+  void (async () => {
+    for await (const _event of first!) {
+    }
+  })();
+  await manager.waitForAgentRunStart(agentId);
+  expect(manager.startIfIdle(agentId, "third")).toBeNull();
+
+  expect(session).toMatchObject({ startCount: 1, startPrompts: ["first"], interruptCount: 0 });
+});
+
+// PATCH(steer-only)
+test("startIfIdle leaves an agent alone while a turn it began on its own runs", async () => {
+  const session = new SteeringTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session, { idle: true });
+  session.pushEvent({ type: "turn_started", provider: "codex", turnId: "autonomous-turn-1" });
+  await vi.waitFor(() => expect(manager.getAgent(agentId)?.lifecycle).toBe("running"));
+
+  expect(manager.startIfIdle(agentId, "hello")).toBeNull();
+
+  expect(session).toMatchObject({ startCount: 0, interruptCount: 0 });
+});

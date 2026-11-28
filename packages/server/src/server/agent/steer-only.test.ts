@@ -5,35 +5,56 @@ import path from "node:path";
 import { expect, onTestFinished, test } from "vitest";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
-import type { SteerOnlyResult } from "./agent-manager.js";
-import type { AgentPromptInput, AgentRunOptions } from "./agent-sdk-types.js";
+import type { ManagedAgent, SteerOnlyResult } from "./agent-manager.js";
+import type { AgentPromptInput, AgentRunOptions, AgentStreamEvent } from "./agent-sdk-types.js";
 import { AgentStorage } from "./agent-storage.js";
 import { buildAgentSteerOnlyResponse, type SteerOnlyDeps } from "./steer-only.js";
 
-interface Steer {
+interface Sent {
   agentId: string;
   prompt: AgentPromptInput;
   options?: AgentRunOptions;
 }
 
-/** Deps whose manager records each steer and answers it with `outcome`. */
-function steerOnlyDeps(outcome: SteerOnlyResult | Error): { deps: SteerOnlyDeps; steers: Steer[] } {
+function unexpected(): never {
+  throw new Error("A steer-only send must not reach this");
+}
+
+/**
+ * Deps over a loaded agent whose manager answers each steer with `steer`, and starts a turn
+ * when asked only if `idle`. It records what it steered and what it started.
+ */
+function steerOnlyDeps(
+  steer: SteerOnlyResult | Error,
+  options: { idle?: boolean } = {},
+): { deps: SteerOnlyDeps; steers: Sent[]; starts: Sent[] } {
   const storageDir = mkdtempSync(path.join(tmpdir(), "steer-only-"));
   onTestFinished(() => rmSync(storageDir, { recursive: true, force: true }));
-  const steers: Steer[] = [];
+  const steers: Sent[] = [];
+  const starts: Sent[] = [];
   const deps: SteerOnlyDeps = {
     agentManager: {
-      getAgent: () => null,
-      steerOnly: async (agentId, prompt, options) => {
-        steers.push({ agentId, prompt, options });
-        if (outcome instanceof Error) throw outcome;
-        return outcome;
+      getAgent: (agentId) => (agentId === "agent-1" ? ({ id: agentId } as ManagedAgent) : null),
+      createAgent: unexpected,
+      getRegisteredProviderIds: unexpected,
+      hydrateTimelineFromProvider: unexpected,
+      resumeAgentFromPersistence: unexpected,
+      steerOnly: async (agentId, prompt, runOptions) => {
+        steers.push({ agentId, prompt, options: runOptions });
+        if (steer instanceof Error) throw steer;
+        return steer;
       },
+      startIfIdle: (agentId, prompt, runOptions) => {
+        if (!options.idle) return null;
+        starts.push({ agentId, prompt, options: runOptions });
+        return (async function* (): AsyncGenerator<AgentStreamEvent> {})();
+      },
+      waitForAgentRunStart: async () => {},
     },
     agentStorage: new AgentStorage(storageDir, createTestLogger()),
     logger: createTestLogger(),
   };
-  return { deps, steers };
+  return { deps, steers, starts };
 }
 
 const REQUEST = {
@@ -42,6 +63,7 @@ const REQUEST = {
   agentId: "agent-1",
   text: "hello",
 } as const;
+const NO_TURN = { steered: false, reason: "no turn is running" } as const;
 
 test("steers a person's message as written, under a message id", async () => {
   const { deps, steers } = steerOnlyDeps({ steered: true });
@@ -49,7 +71,7 @@ test("steers a person's message as written, under a message id", async () => {
   await expect(buildAgentSteerOnlyResponse(deps, REQUEST)).resolves.toEqual({
     requestId: "steer-1",
     agentId: "agent-1",
-    steered: true,
+    delivery: "steered",
     reason: null,
     error: null,
   });
@@ -79,21 +101,63 @@ test("steers an agent's message in its envelope, under the request's message id"
   ]);
 });
 
-test("says why the agent was left alone", async () => {
-  const { deps } = steerOnlyDeps({ steered: false, reason: "no turn is running" });
+test("leaves an idle agent alone unless asked to start it", async () => {
+  const { deps, starts } = steerOnlyDeps(NO_TURN, { idle: true });
 
   await expect(buildAgentSteerOnlyResponse(deps, REQUEST)).resolves.toMatchObject({
-    steered: false,
+    delivery: null,
     reason: "no turn is running",
     error: null,
   });
+
+  expect(starts).toEqual([]);
+});
+
+test("asked to, starts an idle agent on the message it could not steer", async () => {
+  const { deps, steers, starts } = steerOnlyDeps(NO_TURN, { idle: true });
+
+  await expect(
+    buildAgentSteerOnlyResponse(deps, { ...REQUEST, messageId: "message-1", startWhenIdle: true }),
+  ).resolves.toMatchObject({ delivery: "started", reason: null, error: null });
+
+  expect(starts).toEqual(steers);
+  expect(starts).toEqual([
+    { agentId: "agent-1", prompt: "hello", options: { clientMessageId: "message-1" } },
+  ]);
+});
+
+test("asked to start, still only steers an agent whose turn runs", async () => {
+  const { deps, starts } = steerOnlyDeps({ steered: true }, { idle: true });
+
+  await expect(
+    buildAgentSteerOnlyResponse(deps, { ...REQUEST, startWhenIdle: true }),
+  ).resolves.toMatchObject({ delivery: "steered" });
+
+  expect(starts).toEqual([]);
+});
+
+test.each([
+  { steer: { steered: false, reason: "a permission prompt is waiting" } as const, idle: true },
+  { steer: NO_TURN, idle: false },
+])("asked to start, starts nothing when the agent is not idle: %o", async ({ steer, idle }) => {
+  const { deps, starts } = steerOnlyDeps(steer, { idle });
+
+  await expect(
+    buildAgentSteerOnlyResponse(deps, { ...REQUEST, startWhenIdle: true }),
+  ).resolves.toMatchObject({
+    delivery: null,
+    reason: idle ? "a permission prompt is waiting" : "a turn is starting or ending",
+    error: null,
+  });
+
+  expect(starts).toEqual([]);
 });
 
 test("reports a steer whose delivery is unknown as an error, not as a reason", async () => {
   const { deps } = steerOnlyDeps(new Error("connection lost after delivery"));
 
   await expect(buildAgentSteerOnlyResponse(deps, REQUEST)).resolves.toMatchObject({
-    steered: false,
+    delivery: null,
     reason: null,
     error: "connection lost after delivery",
   });
