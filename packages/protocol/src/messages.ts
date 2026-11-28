@@ -4997,13 +4997,14 @@ export const AgentForkNativeResponseMessageSchema = z.object({
 });
 
 // PATCH(steer-only): a null `delivery` comes with the `reason` the agent was left untouched. An
-// `error` means the request failed, and whether the message was delivered is not known.
+// `out_of_band` one was a command the provider ran outside a turn. An `error` means the request
+// failed, and whether the message was delivered is not known.
 export const AgentSteerOnlyResponseMessageSchema = z.object({
   type: z.literal("agent.steer_only.response"),
   payload: z.object({
     requestId: z.string(),
     agentId: z.string(),
-    delivery: z.enum(["steered", "started"]).nullable(),
+    delivery: z.enum(["steered", "started", "out_of_band"]).nullable(),
     reason: z.string().nullable(),
     error: z.string().nullable(),
   }),

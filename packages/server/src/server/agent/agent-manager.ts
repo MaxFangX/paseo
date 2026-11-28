@@ -362,6 +362,9 @@ export type SteerOnlyResult = { steered: true } | { steered: false; reason: stri
 /** PATCH(steer-only): the reason an agent with no turn to join was not steered. */
 export const NO_TURN_RUNNING = "no turn is running";
 
+/** PATCH(steer-only): startIfIdle ran the prompt as a command the provider handles outside a turn. */
+export const OUT_OF_BAND = "out_of_band";
+
 function notSteered(reason: string): SteerOnlyResult {
   return { steered: false, reason };
 }
@@ -2903,6 +2906,11 @@ export class AgentManager {
       return notSteered(NO_TURN_RUNNING);
     }
     const agent = this.requireSessionAgent(agentId);
+    // Steered, the command would join the turn as text; run as a plain send runs it, it would
+    // act on an agent in the middle of a turn.
+    if (this.runsOutOfBand(agent, prompt)) {
+      return notSteered("the command runs only on an idle agent");
+    }
     if (!agent.session.steerActiveTurn) {
       return notSteered(`${agent.provider} cannot be steered`);
     }
@@ -2931,15 +2939,24 @@ export class AgentManager {
     }
   }
 
+  // PATCH(steer-only): whether the provider handles `prompt` outside a turn, as tryRunOutOfBand
+  // decides it.
+  private runsOutOfBand(agent: ActiveManagedAgent, prompt: AgentPromptInput): boolean {
+    const agentMessage = typeof prompt === "string" ? parseAgentMessage(prompt) : null;
+    const command = agentMessage?.source ? agentMessage.text : prompt;
+    return Boolean(agent.session.tryHandleOutOfBand?.(command));
+  }
+
   // PATCH(steer-only): starts a turn only on an agent with nothing under way: no turn, its own
   // or autonomous, none starting or being replaced, and no permission prompt waiting. Null
   // otherwise. The check and streamAgent's claim on the run are one synchronous step, so no turn
-  // can start between them.
+  // can start between them. A command the provider handles outside a turn is run that way, as a
+  // plain send runs it, and starts no turn.
   startIfIdle(
     agentId: string,
     prompt: AgentPromptInput,
     options?: AgentRunOptions,
-  ): AsyncGenerator<AgentStreamEvent> | null {
+  ): AsyncGenerator<AgentStreamEvent> | typeof OUT_OF_BAND | null {
     const agent = this.requireSessionAgent(agentId);
     const idle =
       (agent.lifecycle === "idle" || agent.lifecycle === "error") &&
@@ -2947,7 +2964,12 @@ export class AgentManager {
       !agent.activeTurnId &&
       !agent.pendingReplacement &&
       agent.pendingPermissions.size === 0;
-    return idle ? this.streamAgent(agentId, prompt, options) : null;
+    if (!idle) {
+      return null;
+    }
+    return this.tryRunOutOfBand(agentId, prompt, options)
+      ? OUT_OF_BAND
+      : this.streamAgent(agentId, prompt, options);
   }
 
   async steerOrReplaceActiveTurn(

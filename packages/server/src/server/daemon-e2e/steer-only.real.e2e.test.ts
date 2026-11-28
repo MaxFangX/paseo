@@ -2,8 +2,10 @@
 //
 // Real-provider proof that a steer-only send joins a running turn without disturbing it, and
 // leaves an idle agent and a turn that refuses the steer exactly as they were; and that, asked
-// to, it starts an idle agent but not an archived one. Uses the locally logged-in `claude` and
-// `codex` CLIs, as native-fork.real.e2e.test.ts does.
+// to, it starts an idle agent but not an archived one. `/compact` stands for the commands that
+// never join a turn: it is refused while one runs, and on an idle agent runs as a plain send
+// runs it. Uses the locally logged-in `claude` and `codex` CLIs, as native-fork.real.e2e.test.ts
+// does.
 import pino from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -38,8 +40,8 @@ interface SteerProvider {
     /** Whether the timeline shows the turn under way. */
     underWay: (items: AgentTimelineItem[]) => boolean;
   };
-  /** A prompt the provider will not take as a steer, where it has one. */
-  refusedPrompt?: string;
+  /** What becomes of `/compact`: why a running turn is spared it, and how an idle agent runs it. */
+  compact: { refusal: string; delivery: "started" | "out_of_band" };
 }
 
 const PROVIDERS: SteerProvider[] = [
@@ -59,8 +61,8 @@ const PROVIDERS: SteerProvider[] = [
             JSON.stringify(item).includes(SLOW_COMMAND),
         ),
     },
-    // Claude takes no slash command as a steer; any other send would interrupt the turn for it.
-    refusedPrompt: "/compact",
+    // Claude takes no slash command as a steer, and compacts in a turn of its own.
+    compact: { refusal: "the running turn refused it", delivery: "started" },
   },
   {
     provider: "codex",
@@ -72,6 +74,8 @@ const PROVIDERS: SteerProvider[] = [
         `text. After the last one, write exactly: ${SLOW_TURN_DONE}`,
       underWay: (items) => items.at(-1)?.type === "assistant_message",
     },
+    // Codex compacts outside a turn; steered, the command would join the turn as text.
+    compact: { refusal: "the command runs only on an idle agent", delivery: "out_of_band" },
   },
 ];
 
@@ -93,6 +97,10 @@ async function waitForTimeline(
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error(`Timed out waiting for ${agentId}'s turn to get under way`);
+}
+
+function hasCompacted(items: AgentTimelineItem[]): boolean {
+  return items.some((item) => item.type === "compaction" && item.status === "completed");
 }
 
 function userTexts(items: AgentTimelineItem[]): string[] {
@@ -152,11 +160,11 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - steer-only", (spec) => {
         await harness.client.sendMessage(agent.id, spec.slowTurn.prompt);
         await waitForTimeline(harness, agent.id, spec.slowTurn.underWay);
 
-        // Refused: the turn runs on.
-        if (spec.refusedPrompt) {
+        // Refused, whether or not asked to start an idle agent: the turn runs on.
+        for (const startWhenIdle of [false, true]) {
           await expect(
-            harness.client.sendWithoutInterrupting(agent.id, spec.refusedPrompt),
-          ).resolves.toEqual({ delivery: null, reason: "the running turn refused it" });
+            harness.client.sendWithoutInterrupting(agent.id, "/compact", { startWhenIdle }),
+          ).resolves.toEqual({ delivery: null, reason: spec.compact.refusal });
         }
 
         // Steered: the message joins the turn, which finishes its own work as well.
@@ -212,6 +220,16 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - steer-only", (spec) => {
         expect(userTexts(items)).toEqual([prompt]);
         expect(textByRole(items, "assistant_message")).toContain(STEER_TOKEN);
 
+        // A command that never joins a turn runs on the idle agent as a plain send runs it.
+        await expect(
+          harness.client.sendWithoutInterrupting(agent.id, "/compact", { startWhenIdle: true }),
+        ).resolves.toEqual({ delivery: spec.compact.delivery });
+        const compacted = await waitForTimeline(harness, agent.id, hasCompacted);
+        await harness.client.waitForFinish(agent.id, TURN_TIMEOUT_MS);
+        expect(userTexts(compacted)).toEqual([prompt, "/compact"]);
+        // The command was not answered as a prompt.
+        expect(textByRole(compacted.slice(items.length), "assistant_message")).toBe("");
+
         await harness.client.archiveAgent(agent.id);
         await expect(
           harness.client.sendWithoutInterrupting(agent.id, prompt, { startWhenIdle: true }),
@@ -219,7 +237,8 @@ describe.each(PROVIDERS)("daemon E2E (real $provider) - steer-only", (spec) => {
         expect((await harness.client.fetchAgent({ agentId: agent.id }))?.agent.archivedAt).toEqual(
           expect.any(String),
         );
-        expect(userTexts(await fetchTimelineItems(harness.client, agent.id))).toEqual([prompt]);
+        const afterRefusal = userTexts(await fetchTimelineItems(harness.client, agent.id));
+        expect(afterRefusal.filter((text) => text === prompt)).toEqual([prompt]);
       } finally {
         await harness.client.deleteAgent(agent.id).catch(() => undefined);
         closeRewindSession({ cwd });

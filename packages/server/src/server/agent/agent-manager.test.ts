@@ -12598,3 +12598,43 @@ test("startIfIdle leaves an agent alone while a turn it began on its own runs", 
 
   expect(session).toMatchObject({ startCount: 0, interruptCount: 0 });
 });
+
+/** A session that handles "/compact" outside a turn, and counts the times it ran it. */
+class OutOfBandTestSession extends SteeringTestSession {
+  outOfBandCount = 0;
+
+  tryHandleOutOfBand(prompt: AgentPromptInput): { run(): Promise<void> } | null {
+    if (prompt !== "/compact") return null;
+    return {
+      run: async () => {
+        this.outOfBandCount += 1;
+      },
+    };
+  }
+}
+
+// PATCH(steer-only)
+test("steer-only keeps a command that runs outside a turn away from a running one", async () => {
+  const session = new OutOfBandTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session);
+
+  await expect(manager.steerOnly(agentId, "/compact")).resolves.toEqual({
+    steered: false,
+    reason: "the command runs only on an idle agent",
+  });
+
+  expect(session).toMatchObject({ steerCount: 0, outOfBandCount: 0, interruptCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("running");
+});
+
+// PATCH(steer-only)
+test("startIfIdle runs a command outside a turn, as a plain send does, and starts none", async () => {
+  const session = new OutOfBandTestSession({ provider: "codex", cwd: process.cwd() });
+  const { manager, agentId } = await steerOnlyFixture(session, { idle: true });
+
+  expect(manager.startIfIdle(agentId, "/compact")).toBe("out_of_band");
+  await vi.waitFor(() => expect(session.outOfBandCount).toBe(1));
+
+  expect(session).toMatchObject({ startCount: 0, interruptCount: 0 });
+  expect(manager.getAgent(agentId)?.lifecycle).toBe("idle");
+});

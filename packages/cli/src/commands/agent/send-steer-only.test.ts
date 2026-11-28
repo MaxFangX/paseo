@@ -5,7 +5,7 @@ import { sendWithoutInterrupting } from "./send-steer-only.js";
 /** A client that answers with `outcome` and records the options of each send. */
 function clientAnswering(
   outcome:
-    | { delivery: "steered" | "started" }
+    | { delivery: "steered" | "started" | "out_of_band" }
     | { delivery: null; reason: string; hostUnsupported?: true },
 ) {
   const sent: unknown[] = [];

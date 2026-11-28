@@ -9,6 +9,9 @@
 // By default it never loads, unarchives or wakes an agent, and reports why it left one alone.
 // Asked to `startWhenIdle`, it loads the agent and starts a turn on it when nothing is under
 // way. An archived agent stays archived either way.
+//
+// A command the provider handles outside a turn, such as Codex's `/compact`, never joins a
+// running one. Asked to `startWhenIdle`, an idle agent runs it as a plain send would.
 import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import type {
@@ -18,7 +21,7 @@ import type {
 
 import { ensureAgentLoaded, type AgentLoaderManager } from "./agent-loading.js";
 import { prepareAgentMessage } from "./agent-messages/index.js";
-import { NO_TURN_RUNNING, type AgentManager } from "./agent-manager.js";
+import { NO_TURN_RUNNING, OUT_OF_BAND, type AgentManager } from "./agent-manager.js";
 import { resolvePromptSource } from "./agent-prompt.js";
 import type { AgentPromptInput, AgentRunOptions, AgentStreamEvent } from "./agent-sdk-types.js";
 import type { AgentStorage } from "./agent-storage.js";
@@ -34,7 +37,9 @@ export interface SteerOnlyDeps {
   logger: Logger;
 }
 
-type Delivery = { delivery: "steered" | "started" } | { delivery: null; reason: string };
+type Delivery =
+  | { delivery: "steered" | "started" | typeof OUT_OF_BAND }
+  | { delivery: null; reason: string };
 
 function leftAlone(reason: string): Delivery {
   return { delivery: null, reason };
@@ -73,6 +78,9 @@ async function deliver(input: {
   const run = deps.agentManager.startIfIdle(agentId, prompt, runOptions);
   if (!run) {
     return leftAlone("a turn is starting or ending");
+  }
+  if (run === OUT_OF_BAND) {
+    return { delivery: OUT_OF_BAND };
   }
   void drain(run).catch((error) => {
     deps.logger.error({ err: error, agentId }, "Agent stream failed");

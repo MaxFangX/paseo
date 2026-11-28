@@ -47,6 +47,7 @@ function steerOnlyDeps(
       startIfIdle: (agentId, prompt, runOptions) => {
         if (!options.idle) return null;
         starts.push({ agentId, prompt, options: runOptions });
+        if (prompt === "/compact") return "out_of_band";
         return (async function* (): AsyncGenerator<AgentStreamEvent> {})();
       },
       waitForAgentRunStart: async () => {},
@@ -124,6 +125,14 @@ test("asked to, starts an idle agent on the message it could not steer", async (
   expect(starts).toEqual([
     { agentId: "agent-1", prompt: "hello", options: { clientMessageId: "message-1" } },
   ]);
+});
+
+test("asked to start, reports a command the idle agent ran outside a turn", async () => {
+  const { deps } = steerOnlyDeps(NO_TURN, { idle: true });
+
+  await expect(
+    buildAgentSteerOnlyResponse(deps, { ...REQUEST, text: "/compact", startWhenIdle: true }),
+  ).resolves.toMatchObject({ delivery: "out_of_band", reason: null, error: null });
 });
 
 test("asked to start, still only steers an agent whose turn runs", async () => {
