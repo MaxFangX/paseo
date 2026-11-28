@@ -1,8 +1,8 @@
 // PATCH(steer-only): fork-only module.
 //
 // A send that joins the agent's running turn or does nothing. Every other send that steers
-// falls back to replacing the turn when the provider refuses the steer (Claude while compacting,
-// a Codex turn that is not steerable, a provider that cannot steer), and denies a waiting
+// falls back to replacing the turn when the provider refuses the steer (a slash command to
+// Claude, a Codex turn that is not steerable, a provider that cannot steer), and denies a waiting
 // permission prompt. An unattended sender such as a notifier must do neither, and cannot see
 // those states from outside to steer around them.
 //

@@ -2608,7 +2608,10 @@ class ClaudeAgentSession implements AgentSession {
       return { status: "unavailable" };
     }
     const activeTurnId = this.activeForegroundTurnId ?? this.autonomousTurn?.id;
-    if (this.compacting || activeTurnId !== options.expectedTurnId) {
+    // PATCH(steer-waits-for-compaction): a compacting turn used to refuse a steer, and the
+    // manager then replaced the turn, killing the compaction. Claude Code holds a message pushed
+    // while it compacts and starts it once the compaction is done.
+    if (activeTurnId !== options.expectedTurnId) {
       return { status: "unavailable" };
     }
 
