@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 export const builtinPlugins = [
   "antigravity-provider",
+  "bypass-auto-deny", // PATCH(bypass-auto-deny)
   "claude-usage-source",
   "codex-usage-source",
   "copilot-usage-source",
