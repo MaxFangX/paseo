@@ -32,7 +32,7 @@ export default function contribute(server: PluginServerContext) {
     paseo = context.paseo;
     void readSettings();
     // The cache lifetime the timer races is Claude's.
-    if (event.agent.provider === "claude") compaction.turnEnded(event.agent.id);
+    if (event.agent.provider === "claude") void compaction.turnEnded(event.agent.id);
   });
   server.on("agent.archived", (event) => compaction.forget(event.agent.id));
   server.on("agent.closed", (event) => compaction.forget(event.agent.id));

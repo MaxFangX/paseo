@@ -11,6 +11,7 @@ function scenario(overrides: Partial<IdleCompactionSettings> = {}) {
     archivedAt: null as string | null,
     pendingPermissions: [] as unknown[],
     usedTokens: 400_000,
+    lastResponseAt: null as string | null,
   };
   const sent: string[] = [];
   const agent: IdleAgent = {
@@ -26,6 +27,7 @@ function scenario(overrides: Partial<IdleCompactionSettings> = {}) {
     get lastUsage() {
       return { contextWindowUsedTokens: state.usedTokens };
     },
+    current: () => ({ lastResponseAt: state.lastResponseAt }),
     refresh: async () => null,
     async send(text) {
       sent.push(text);
@@ -49,7 +51,7 @@ describe("idle compaction", () => {
 
   it("compacts a large agent once the idle time has passed", async () => {
     const { compaction, sent } = scenario();
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(50 * MINUTE - 1);
     expect(sent).toEqual([]);
@@ -59,7 +61,7 @@ describe("idle compaction", () => {
 
   it("does not compact after a new turn starts", async () => {
     const { compaction, sent } = scenario();
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
     await vi.advanceTimersByTimeAsync(49 * MINUTE);
     compaction.turnStarted("agent");
 
@@ -69,10 +71,10 @@ describe("idle compaction", () => {
 
   it("counts the idle time from the latest turn's end", async () => {
     const { compaction, sent } = scenario();
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
     await vi.advanceTimersByTimeAsync(30 * MINUTE);
     compaction.turnStarted("agent");
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(49 * MINUTE);
     expect(sent).toEqual([]);
@@ -80,10 +82,57 @@ describe("idle compaction", () => {
     expect(sent).toEqual(["/compact"]);
   });
 
+  it("counts the idle time from the last answer, which a refused turn leaves alone", async () => {
+    const { compaction, state, sent } = scenario();
+    state.lastResponseAt = new Date(Date.now() - 40 * MINUTE).toISOString();
+    await compaction.turnEnded("agent");
+
+    await vi.advanceTimersByTimeAsync(10 * MINUTE - 1);
+    expect(sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toEqual(["/compact"]);
+  });
+
+  it("compacts at once when the idle time has already passed since the last answer", async () => {
+    const { compaction, state, sent } = scenario();
+    state.lastResponseAt = new Date(Date.now() - 55 * MINUTE).toISOString();
+    await compaction.turnEnded("agent");
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual(["/compact"]);
+  });
+
+  it("leaves an agent alone whose cache expired before the turn ended", async () => {
+    const { compaction, state, sent } = scenario();
+    state.lastResponseAt = new Date(Date.now() - 61 * MINUTE).toISOString();
+    await compaction.turnEnded("agent");
+
+    await vi.advanceTimersByTimeAsync(120 * MINUTE);
+    expect(sent).toEqual([]);
+  });
+
+  it("arms one timer for turn ends that refresh at the same time", async () => {
+    const { compaction, sent } = scenario();
+    await Promise.all([compaction.turnEnded("agent"), compaction.turnEnded("agent")]);
+
+    await vi.advanceTimersByTimeAsync(120 * MINUTE);
+    expect(sent).toEqual(["/compact"]);
+  });
+
+  it("arms nothing once closed", async () => {
+    const { compaction, sent } = scenario();
+    const ended = compaction.turnEnded("agent");
+    compaction.close();
+    await ended;
+
+    await vi.advanceTimersByTimeAsync(120 * MINUTE);
+    expect(sent).toEqual([]);
+  });
+
   it("leaves an agent at or under the threshold alone", async () => {
     const { compaction, state, sent } = scenario();
     state.usedTokens = 150_000;
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(50 * MINUTE);
     expect(sent).toEqual([]);
@@ -97,7 +146,7 @@ describe("idle compaction", () => {
   ])("leaves an agent that is %s alone", async (_name, change) => {
     const { compaction, state, sent } = scenario();
     Object.assign(state, change);
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(50 * MINUTE);
     expect(sent).toEqual([]);
@@ -105,10 +154,10 @@ describe("idle compaction", () => {
 
   it("does not compact again when its own compaction ends", async () => {
     const { compaction, sent } = scenario();
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
     await vi.advanceTimersByTimeAsync(50 * MINUTE);
     compaction.turnStarted("agent");
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(120 * MINUTE);
     expect(sent).toEqual(["/compact"]);
@@ -116,12 +165,12 @@ describe("idle compaction", () => {
 
   it("compacts again after the agent's next turn", async () => {
     const { compaction, sent } = scenario();
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
     await vi.advanceTimersByTimeAsync(50 * MINUTE);
     compaction.turnStarted("agent");
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
     compaction.turnStarted("agent");
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(50 * MINUTE);
     expect(sent).toEqual(["/compact", "/compact"]);
@@ -129,7 +178,7 @@ describe("idle compaction", () => {
 
   it("does nothing while turned off", async () => {
     const { compaction, sent } = scenario({ enabled: false });
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(120 * MINUTE);
     expect(sent).toEqual([]);
@@ -138,7 +187,7 @@ describe("idle compaction", () => {
   it("uses the configured idle time and threshold", async () => {
     const { compaction, state, sent } = scenario({ idleMinutes: 5, thresholdTokens: 10_000 });
     state.usedTokens = 20_000;
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
 
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(sent).toEqual(["/compact"]);
@@ -146,7 +195,7 @@ describe("idle compaction", () => {
 
   it("drops the timer of an archived agent", async () => {
     const { compaction, sent } = scenario();
-    compaction.turnEnded("agent");
+    await compaction.turnEnded("agent");
     compaction.forget("agent");
 
     await vi.advanceTimersByTimeAsync(120 * MINUTE);

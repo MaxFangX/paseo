@@ -6,9 +6,13 @@ export interface IdleAgent {
   readonly archivedAt: string | null;
   readonly pendingPermissions: readonly unknown[] | null;
   readonly lastUsage: { contextWindowUsedTokens?: number } | null;
+  current(): { lastResponseAt?: string | null } | null;
   refresh(): Promise<unknown>;
   send(text: string, options: { activeTurnBehavior: "steer" }): Promise<unknown>;
 }
+
+/** Claude's prompt cache lifetime. */
+const CACHE_TTL_MS = 60 * 60_000;
 
 interface Dependencies {
   settings(): IdleCompactionSettings;
@@ -25,10 +29,37 @@ export function createIdleCompaction(deps: Dependencies) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   // Agents whose running turn is a compaction sent from here.
   const compacting = new Set<string>();
+  let closed = false;
 
   function cancel(agentId: string): void {
     clearTimeout(timers.get(agentId));
     timers.delete(agentId);
+  }
+
+  /**
+   * Times the idle period from the provider's last answer, which a turn refused for a usage limit
+   * leaves alone, or from now when the daemon does not report it. Past the cache's lifetime there
+   * is nothing left to save: a compaction then re-writes the whole context itself.
+   */
+  async function arm(agentId: string, idleMs: number): Promise<void> {
+    const agent = deps.agent(agentId);
+    await agent.refresh();
+    if (closed) return;
+    const respondedAt = Date.parse(agent.current()?.lastResponseAt ?? "");
+    const elapsed = Number.isNaN(respondedAt) ? 0 : Date.now() - respondedAt;
+    // Another turn end may have armed a timer while this one refreshed.
+    cancel(agentId);
+    if (elapsed >= CACHE_TTL_MS) return;
+    const timer = setTimeout(
+      () => {
+        timers.delete(agentId);
+        compactIfIdle(agentId).catch((error) =>
+          deps.log(`Idle compaction of agent ${agentId} failed: ${String(error)}`),
+        );
+      },
+      Math.max(0, idleMs - elapsed),
+    );
+    timers.set(agentId, timer);
   }
 
   async function compactIfIdle(agentId: string): Promise<void> {
@@ -53,25 +84,22 @@ export function createIdleCompaction(deps: Dependencies) {
 
   return {
     turnStarted: cancel,
-    turnEnded(agentId: string): void {
+    async turnEnded(agentId: string): Promise<void> {
       cancel(agentId);
       // One compaction per idle period: its own turn's end does not arm another.
       if (compacting.delete(agentId)) return;
       const settings = deps.settings();
       if (!settings.enabled) return;
-      const timer = setTimeout(() => {
-        timers.delete(agentId);
-        compactIfIdle(agentId).catch((error) =>
-          deps.log(`Idle compaction of agent ${agentId} failed: ${String(error)}`),
-        );
-      }, settings.idleMinutes * 60_000);
-      timers.set(agentId, timer);
+      await arm(agentId, settings.idleMinutes * 60_000).catch((error) =>
+        deps.log(`Idle compaction of agent ${agentId} could not be armed: ${String(error)}`),
+      );
     },
     forget(agentId: string): void {
       cancel(agentId);
       compacting.delete(agentId);
     },
     close(): void {
+      closed = true;
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       compacting.clear();
