@@ -3251,6 +3251,57 @@ describe("ClaudeAgentSession context window usage", () => {
     }
   });
 
+  // PATCH(cache-state): the messages Claude Code sends for a turn refused at a usage limit. Nothing
+  // reached the model, so the session must report no usage, which would date a cache write.
+  test("a turn refused for a usage limit completes without reporting usage", async () => {
+    const refusal = "You've hit your 5-hour limit · resets 2:10pm (America/Los_Angeles)";
+    const noUsage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    };
+    const session = await createSessionForTurns([
+      [
+        createInitMessage(),
+        {
+          type: "assistant",
+          message: {
+            id: "f298394f-a13c-4c5b-a851-bd79ec28b364",
+            model: "<synthetic>",
+            role: "assistant",
+            type: "message",
+            stop_reason: "stop_sequence",
+            stop_sequence: "",
+            usage: noUsage,
+            content: [{ type: "text", text: refusal }],
+          },
+          parent_tool_use_id: null,
+          error: "rate_limit",
+          uuid: "a68e230d-a868-4500-93cc-b37edfff3479",
+          session_id: "session-1",
+        },
+        createSuccessResult({
+          is_error: true,
+          api_error_status: 429,
+          result: refusal,
+          total_cost_usd: 0,
+          usage: noUsage,
+          modelUsage: {},
+        }),
+      ],
+    ]);
+
+    try {
+      const events = await collectStreamEvents(session);
+
+      expect(events).toContainEqual(expect.objectContaining({ type: "turn_completed" }));
+      expect(events.filter((event) => event.type === "usage_updated")).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  });
+
   test("selected Claude models seed active context window usage with max tokens", async () => {
     const session = await createSessionForTurns(
       [[createInitMessage(), createMessageStartEvent(), createSuccessResult()]],

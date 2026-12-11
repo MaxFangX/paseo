@@ -25,7 +25,7 @@ import {
   resolveStoredAgentUpdatedAt,
   toAgentPersistenceHandle,
 } from "../persistence-hooks.js";
-import { lastTurnEndedAtIso } from "./cache-state.js"; // PATCH(cache-state)
+import { lastResponseAtIso, lastTurnEndedAtIso } from "./cache-state.js"; // PATCH(cache-state)
 export type { ManagedAgent };
 
 interface ProjectionOptions {
@@ -92,6 +92,7 @@ export function toStoredAgentRecord(
     lastActivityAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     lastTurnEndedAt: lastTurnEndedAtIso(agent), // PATCH(cache-state)
+    lastResponseAt: lastResponseAtIso(agent), // PATCH(cache-state)
     lastUsage: sanitizeUsage(agent.lastUsage), // PATCH(cache-state)
     title: options?.title ?? null,
     labels: agent.labels,
@@ -136,6 +137,7 @@ export function toAgentPayload(
     updatedAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     lastTurnEndedAt: lastTurnEndedAtIso(agent), // PATCH(cache-state)
+    lastResponseAt: lastResponseAtIso(agent), // PATCH(cache-state)
     status: agent.lifecycle,
     activeTurn: agent.activeTurnId
       ? {
@@ -251,6 +253,7 @@ export function buildStoredAgentPayload(
     updatedAt: updatedAt.toISOString(),
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     lastTurnEndedAt: record.lastTurnEndedAt, // PATCH(cache-state)
+    lastResponseAt: record.lastResponseAt, // PATCH(cache-state)
     lastUsage: record.lastUsage, // PATCH(cache-state)
     status: record.lastStatus,
     capabilities: defaultCapabilities,

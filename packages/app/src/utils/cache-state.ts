@@ -3,7 +3,9 @@ import type { Agent } from "@/stores/session-store";
 
 // PATCH(cache-state): Claude's prompt cache expires an hour after an agent's last request. The
 // next request then re-writes the agent's whole context at the cache-write price, which is worth
-// showing before someone wakes a cold agent with a large context.
+// showing before someone wakes a cold agent with a large context. The cache was last written when
+// the provider last answered (`lastResponseAt`), not when a turn last ended: Claude Code ends a
+// turn refused for a usage limit as a completed one.
 
 export const CACHE_TTL_MS = 60 * 60_000;
 export const LARGE_CONTEXT_TOKENS = 150_000;
@@ -14,26 +16,33 @@ export interface CacheStateInput {
   provider: string;
   status: string;
   /** ISO time; unknown when absent, as from a daemon too old to send it. */
-  lastTurnEndedAt: string | null | undefined;
+  lastCacheWriteAt: string | null | undefined;
   usedTokens: number | null | undefined;
+}
+
+/** The last answer, or the last turn's end from a daemon that does not send it. */
+export function lastCacheWriteAt(
+  agent: Pick<Agent, "lastResponseAt" | "lastTurnEndedAt">,
+): string | null | undefined {
+  return agent.lastResponseAt ?? agent.lastTurnEndedAt;
 }
 
 export function cacheStateInput(agent: Agent): CacheStateInput {
   return {
     provider: agent.provider,
     status: agent.status,
-    lastTurnEndedAt: agent.lastTurnEndedAt,
+    lastCacheWriteAt: lastCacheWriteAt(agent),
     usedTokens: agent.lastUsage?.contextWindowUsedTokens,
   };
 }
 
-/** Null for agents without a prompt cache to track, or whose last turn end is unknown. */
+/** Null for agents without a prompt cache to track, or whose last cache write is unknown. */
 export function deriveCacheState(input: CacheStateInput, now: number): CacheState | null {
-  const endedAt = Date.parse(input.lastTurnEndedAt ?? "");
-  if (input.provider !== "claude" || Number.isNaN(endedAt)) return null;
+  const writtenAt = Date.parse(input.lastCacheWriteAt ?? "");
+  if (input.provider !== "claude" || Number.isNaN(writtenAt)) return null;
   if (input.status === "running") return { kind: "warm", minutesLeft: CACHE_TTL_MS / 60_000 };
-  // A clock read before the turn ended counts as no time elapsed.
-  const msLeft = CACHE_TTL_MS - Math.max(0, now - endedAt);
+  // A clock read before the write counts as no time elapsed.
+  const msLeft = CACHE_TTL_MS - Math.max(0, now - writtenAt);
   return msLeft > 0 ? { kind: "warm", minutesLeft: Math.ceil(msLeft / 60_000) } : { kind: "cold" };
 }
 

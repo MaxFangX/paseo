@@ -2,13 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildStoredAgentPayload } from "./agent-projections.js";
 import { parseStoredAgentRecord } from "./agent-storage.js";
 import {
+  lastCacheWriteAt,
+  lastResponseAtIso,
   lastTurnEndedAtIso,
+  noteResponse,
   noteTurnEnd,
+  storedLastResponseAt,
   storedLastTurnEndedAt,
   storedLastUsage,
 } from "./cache-state.js";
 
 const ENDED_AT = "2026-11-20T12:00:00.000Z";
+const RESPONDED_AT = "2026-11-20T11:00:00.000Z";
 
 function storedRecord(fields: Record<string, unknown> = {}) {
   return parseStoredAgentRecord({
@@ -37,22 +42,50 @@ describe("cache state", () => {
     expect(lastTurnEndedAtIso(agent)).toBe(ENDED_AT);
   });
 
+  it("stamps a live response with the current time, and not one replayed from history", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(RESPONDED_AT));
+    const agent = {};
+
+    noteResponse(agent, { fromHistory: true });
+    expect(lastResponseAtIso(agent)).toBeUndefined();
+    noteResponse(agent, undefined);
+    expect(lastResponseAtIso(agent)).toBe(RESPONDED_AT);
+  });
+
+  it("dates the last cache write from the last response, else the last turn end", () => {
+    const respondedAt = new Date(RESPONDED_AT);
+    const endedAt = new Date(ENDED_AT);
+
+    expect(lastCacheWriteAt({ lastResponseAt: respondedAt, lastTurnEndedAt: endedAt })).toBe(
+      respondedAt,
+    );
+    expect(lastCacheWriteAt({ lastResponseAt: null, lastTurnEndedAt: endedAt })).toBe(endedAt);
+    expect(lastCacheWriteAt({})).toBeNull();
+  });
+
   it("reads a record written before the field existed as unknown", () => {
     const record = storedRecord();
 
     expect(storedLastTurnEndedAt(record)).toBeNull();
+    expect(storedLastResponseAt(record)).toBeNull();
     expect(storedLastUsage(record)).toBeUndefined();
     expect(buildStoredAgentPayload(record, ["claude"])).toMatchObject({
       lastTurnEndedAt: undefined,
+      lastResponseAt: undefined,
       lastUsage: undefined,
     });
   });
 
-  it("reads a stored time", () => {
-    const record = storedRecord({ lastTurnEndedAt: ENDED_AT });
+  it("reads stored times", () => {
+    const record = storedRecord({ lastTurnEndedAt: ENDED_AT, lastResponseAt: RESPONDED_AT });
 
     expect(storedLastTurnEndedAt(record)).toEqual(new Date(ENDED_AT));
-    expect(buildStoredAgentPayload(record, ["claude"]).lastTurnEndedAt).toBe(ENDED_AT);
+    expect(storedLastResponseAt(record)).toEqual(new Date(RESPONDED_AT));
+    expect(buildStoredAgentPayload(record, ["claude"])).toMatchObject({
+      lastTurnEndedAt: ENDED_AT,
+      lastResponseAt: RESPONDED_AT,
+    });
   });
 
   it("reads stored usage", () => {

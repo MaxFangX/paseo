@@ -2,7 +2,7 @@
 //
 // The harness runs mock-provider agents, and the badge tracks Claude's prompt cache. So the app is
 // told on the wire that each seeded agent is a Claude agent with a given context, and a fixed
-// browser clock, set against the end of turn the daemon recorded, makes its cache warm or cold.
+// browser clock, set against the last cache write the daemon recorded, makes it warm or cold.
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
@@ -31,12 +31,13 @@ const LONG_NAME = "Keep context usage across restarts";
 type ContextUsage = typeof LARGE_CONTEXT;
 
 interface FinishedAgent extends MockAgentWorkspace {
-  lastTurnEndedAt: number;
+  cacheWrittenAt: number;
 }
 
 interface FinishedSnapshot {
   status: string;
   lastTurnEndedAt?: string | null;
+  lastResponseAt?: string | null;
 }
 
 /** A mock agent whose first turn has ended; its 32k context is the mock's own report. */
@@ -51,7 +52,8 @@ async function seedFinishedAgent(repoPrefix: string): Promise<FinishedAgent> {
     (state) => state.status === "idle" && Boolean((state as FinishedSnapshot).lastTurnEndedAt),
     30_000,
   )) as FinishedSnapshot;
-  return { ...agent, lastTurnEndedAt: Date.parse(snapshot.lastTurnEndedAt!) };
+  const writtenAt = snapshot.lastResponseAt ?? snapshot.lastTurnEndedAt!;
+  return { ...agent, cacheWrittenAt: Date.parse(writtenAt) };
 }
 
 /** Tells the app each listed agent is a Claude agent, with the given context if one is listed. */
@@ -84,7 +86,7 @@ function isAgentSnapshot(
 }
 
 async function openAgent(page: Page, agent: FinishedAgent, minutesAfterTurn: number) {
-  await page.clock.setFixedTime(agent.lastTurnEndedAt + minutesAfterTurn * MINUTE);
+  await page.clock.setFixedTime(agent.cacheWrittenAt + minutesAfterTurn * MINUTE);
   await openAgentRoute(page, agent);
   await expectComposerVisible(page);
 }

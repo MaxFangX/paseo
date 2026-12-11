@@ -8,6 +8,7 @@ import {
   formatBriefCacheStateLabel,
   formatCacheStateLabel,
   isLargeContext,
+  lastCacheWriteAt,
 } from "@/utils/cache-state";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 
@@ -94,7 +95,7 @@ function selectLargestClaudeAgent(
 ): Agent | null {
   let largest: Agent | null = null;
   for (const agent of agents?.values() ?? []) {
-    if (agent.provider !== "claude" || agent.archivedAt || !agent.lastTurnEndedAt) continue;
+    if (agent.provider !== "claude" || agent.archivedAt || !lastCacheWriteAt(agent)) continue;
     if (normalizeWorkspaceOpaqueId(agent.workspaceId) !== workspaceId) continue;
     if (!largest || usedTokens(agent) > usedTokens(largest)) largest = agent;
   }

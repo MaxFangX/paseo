@@ -6,6 +6,7 @@ import {
   formatBriefCacheStateLabel,
   formatCacheStateLabel,
   isLargeContext,
+  lastCacheWriteAt,
   type CacheStateInput,
 } from "./cache-state";
 
@@ -16,7 +17,7 @@ function input(fields: Partial<CacheStateInput> = {}): CacheStateInput {
   return {
     provider: "claude",
     status: "idle",
-    lastTurnEndedAt: ENDED_AT.toISOString(),
+    lastCacheWriteAt: ENDED_AT.toISOString(),
     usedTokens: 412_000,
     ...fields,
   };
@@ -27,7 +28,7 @@ function at(msAfterEnd: number): number {
 }
 
 describe("deriveCacheState", () => {
-  it("counts the minutes left on the cache down from the end of the last turn", () => {
+  it("counts the minutes left on the cache down from its last write", () => {
     expect(deriveCacheState(input(), at(0))).toEqual({ kind: "warm", minutesLeft: 60 });
     expect(deriveCacheState(input(), at(22 * MINUTE))).toEqual({ kind: "warm", minutesLeft: 38 });
     expect(deriveCacheState(input(), at(CACHE_TTL_MS - 1))).toEqual({
@@ -41,7 +42,7 @@ describe("deriveCacheState", () => {
     expect(deriveCacheState(input(), at(5 * CACHE_TTL_MS))).toEqual({ kind: "cold" });
   });
 
-  it("treats a clock read before the turn ended as no time elapsed", () => {
+  it("treats a clock read before the write as no time elapsed", () => {
     expect(deriveCacheState(input(), at(-5 * MINUTE))).toEqual({ kind: "warm", minutesLeft: 60 });
   });
 
@@ -52,12 +53,29 @@ describe("deriveCacheState", () => {
     });
   });
 
-  it("has no state for other providers or an unknown last turn end", () => {
+  it("has no state for other providers or an unknown last cache write", () => {
     expect(deriveCacheState(input({ provider: "codex" }), at(0))).toBeNull();
-    expect(deriveCacheState(input({ lastTurnEndedAt: null }), at(0))).toBeNull();
-    expect(deriveCacheState(input({ lastTurnEndedAt: undefined, status: "running" }), at(0))).toBe(
+    expect(deriveCacheState(input({ lastCacheWriteAt: null }), at(0))).toBeNull();
+    expect(deriveCacheState(input({ lastCacheWriteAt: undefined, status: "running" }), at(0))).toBe(
       null,
     );
+  });
+});
+
+describe("lastCacheWriteAt", () => {
+  it("is the provider's last answer, which a turn refused for a usage limit leaves alone", () => {
+    const answeredAt = "2026-11-20T11:00:00.000Z";
+    const refusedTurnEndedAt = "2026-11-20T11:50:00.000Z";
+    expect(
+      lastCacheWriteAt({ lastResponseAt: answeredAt, lastTurnEndedAt: refusedTurnEndedAt }),
+    ).toBe(answeredAt);
+  });
+
+  it("falls back to the last turn's end from a daemon that does not send the answer time", () => {
+    expect(lastCacheWriteAt({ lastTurnEndedAt: ENDED_AT.toISOString() })).toBe(
+      ENDED_AT.toISOString(),
+    );
+    expect(lastCacheWriteAt({ lastResponseAt: null, lastTurnEndedAt: null })).toBeNull();
   });
 });
 

@@ -5431,14 +5431,27 @@ const TURN_TERMINALS = {
   }),
 };
 
+// PATCH(cache-state)
+function turnUsage(turnId: string): AgentStreamEvent {
+  return {
+    type: "usage_updated",
+    provider: "codex",
+    turnId,
+    usage: { contextWindowUsedTokens: 1_000 },
+  };
+}
+
 // PATCH(cache-state): ends each prompted turn with `terminal`, and replays one ended turn as history.
 class TurnEndSession extends TestAgentSession {
   terminal: keyof typeof TURN_TERMINALS = "completed";
+  /** Whether the provider answers each turn, reporting its usage; a refused turn reports none. */
+  answers = false;
 
   override async startTurn(): Promise<{ turnId: string }> {
     const turnId = `turn-${randomUUID()}`;
     setTimeout(() => {
       this.pushEvent({ type: "turn_started", provider: this.provider, turnId });
+      if (this.answers) this.pushEvent(turnUsage(turnId));
       this.pushEvent(TURN_TERMINALS[this.terminal](turnId));
     }, 0);
     return { turnId };
@@ -5447,6 +5460,7 @@ class TurnEndSession extends TestAgentSession {
   override async *streamHistory(): AsyncGenerator<AgentStreamEvent> {
     const turnId = "history-turn";
     yield { type: "turn_started", provider: this.provider, turnId };
+    if (this.answers) yield turnUsage(turnId);
     yield {
       type: "timeline",
       provider: this.provider,
@@ -5535,8 +5549,30 @@ test("records the end of a turn the agent started itself, in the state that repo
 });
 
 // PATCH(cache-state)
-test("history replaying an ended turn leaves the last turn end alone", async () => {
-  const { manager, agentId } = await setupTurnEndAgent();
+test("records when the provider last answered, which a refused turn leaves alone", async () => {
+  const { manager, session, agentId } = await setupTurnEndAgent();
+  expect(manager.getAgent(agentId)?.lastResponseAt).toBeNull();
+
+  session.answers = true;
+  await manager.runAgent(agentId, "say hello");
+  expect(manager.getAgent(agentId)?.lastResponseAt).toEqual(TURN_END_T1);
+
+  // Claude Code completes a turn refused for a usage limit without reporting usage; see "a turn
+  // refused for a usage limit completes without reporting usage" in the Claude provider's tests.
+  vi.setSystemTime(TURN_END_T2);
+  session.answers = false;
+  await manager.runAgent(agentId, "say hello again");
+  expect(manager.getAgent(agentId)).toMatchObject({
+    lifecycle: "idle",
+    lastTurnEndedAt: TURN_END_T2,
+    lastResponseAt: TURN_END_T1,
+  });
+});
+
+// PATCH(cache-state)
+test("history replaying an ended turn leaves the last turn end and response alone", async () => {
+  const { manager, session, agentId } = await setupTurnEndAgent();
+  session.answers = true;
   await manager.runAgent(agentId, "say hello");
   vi.setSystemTime(TURN_END_T2);
 
@@ -5545,24 +5581,31 @@ test("history replaying an ended turn leaves the last turn end alone", async () 
   expect(manager.getTimeline(agentId)).toContainEqual(
     expect.objectContaining({ type: "assistant_message", text: "from history" }),
   );
-  expect(manager.getAgent(agentId)?.lastTurnEndedAt).toEqual(TURN_END_T1);
+  expect(manager.getAgent(agentId)).toMatchObject({
+    lastTurnEndedAt: TURN_END_T1,
+    lastResponseAt: TURN_END_T1,
+  });
 });
 
 // PATCH(cache-state)
-test("the last turn end survives a reload and a daemon restart", async () => {
-  const { workdir, storage, manager, agentId } = await setupTurnEndAgent();
+test("the last turn end and response survive a reload and a daemon restart", async () => {
+  const { workdir, storage, manager, session, agentId } = await setupTurnEndAgent();
+  session.answers = true;
   await manager.runAgent(agentId, "say hello");
   vi.setSystemTime(TURN_END_T2);
+  const times = { lastTurnEndedAt: TURN_END_T1, lastResponseAt: TURN_END_T1 };
+  const isoTimes = {
+    lastTurnEndedAt: TURN_END_T1.toISOString(),
+    lastResponseAt: TURN_END_T1.toISOString(),
+  };
 
   await manager.reloadAgentSession(agentId);
-  expect(manager.getAgent(agentId)?.lastTurnEndedAt).toEqual(TURN_END_T1);
-  expect(toAgentPayload(manager.getAgent(agentId)!).lastTurnEndedAt).toBe(
-    TURN_END_T1.toISOString(),
-  );
+  expect(manager.getAgent(agentId)).toMatchObject(times);
+  expect(toAgentPayload(manager.getAgent(agentId)!)).toMatchObject(isoTimes);
 
   await manager.closeAgent(agentId);
   await storage.flush();
-  expect((await storage.get(agentId))?.lastTurnEndedAt).toBe(TURN_END_T1.toISOString());
+  expect(await storage.get(agentId)).toMatchObject(isoTimes);
 
   // A fresh manager and storage over the same records, as after a daemon restart.
   const restartedStorage = new AgentStorage(join(workdir, "agents"), logger);
@@ -5576,7 +5619,7 @@ test("the last turn end survives a reload and a daemon restart", async () => {
     agentStorage: restartedStorage,
     logger,
   });
-  expect(loaded.lastTurnEndedAt).toEqual(TURN_END_T1);
+  expect(loaded).toMatchObject(times);
   await restarted.closeAgent(agentId);
   await restartedStorage.flush();
 });

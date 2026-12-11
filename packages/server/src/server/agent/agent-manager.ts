@@ -95,8 +95,11 @@ import { extractAttention } from "../persistence-hooks.js";
 import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
 // PATCH(cache-state)
 import {
+  noteResponse,
   noteTurnEnd,
+  restoredLastResponseAt,
   restoredLastTurnEndedAt,
+  storedLastResponseAt,
   storedLastTurnEndedAt,
   storedLastUsage,
 } from "./cache-state.js";
@@ -456,6 +459,7 @@ interface ManagedAgentBase {
   attention: AttentionState;
   quietTurn?: boolean; // PATCH(quiet-compact): see quiet-turns.ts
   lastTurnEndedAt?: Date | null; // PATCH(cache-state): see cache-state.ts
+  lastResponseAt?: Date | null; // PATCH(cache-state): see cache-state.ts
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
   unsubscribeSession: (() => void) | null;
@@ -1486,6 +1490,7 @@ export class AgentManager {
     return this.registerSession(session, storedConfig, resolvedAgentId, {
       ...options,
       lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
+      lastResponseAt: storedLastResponseAt(record), // PATCH(cache-state)
       lastUsage: storedLastUsage(record), // PATCH(cache-state)
       persistence: handle,
       restoring: true,
@@ -1677,6 +1682,7 @@ export class AgentManager {
         updatedAt: existing.updatedAt,
         lastUserMessageAt: existing.lastUserMessageAt,
         lastTurnEndedAt: existing.lastTurnEndedAt, // PATCH(cache-state)
+        lastResponseAt: existing.lastResponseAt, // PATCH(cache-state)
         historyPrimed: rehydrateFromDisk ? false : preservedHistoryPrimed,
         lastUsage: preservedLastUsage,
         lastError: preservedLastError,
@@ -2061,6 +2067,7 @@ export class AgentManager {
         historyPrimed: true,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
+        lastResponseAt: storedLastResponseAt(record), // PATCH(cache-state)
         lastUsage: storedLastUsage(record), // PATCH(cache-state): was undefined
         lastError: record.lastError ?? undefined,
         attention,
@@ -3709,6 +3716,7 @@ export class AgentManager {
       updatedAt?: Date;
       lastUserMessageAt?: Date | null;
       lastTurnEndedAt?: Date | null; // PATCH(cache-state)
+      lastResponseAt?: Date | null; // PATCH(cache-state)
       labels?: Record<string, string>;
       timeline?: AgentTimelineItem[];
       timelineRows?: AgentTimelineRow[];
@@ -3899,6 +3907,7 @@ export class AgentManager {
           updatedAt?: Date;
           lastUserMessageAt?: Date | null;
           lastTurnEndedAt?: Date | null; // PATCH(cache-state)
+          lastResponseAt?: Date | null; // PATCH(cache-state)
           labels?: Record<string, string>;
           historyPrimed?: boolean;
           lastUsage?: AgentUsage;
@@ -3943,6 +3952,7 @@ export class AgentManager {
       historyPrimed: options?.historyPrimed ?? durableTimelineHasRows,
       lastUserMessageAt: options?.lastUserMessageAt ?? null,
       lastTurnEndedAt: restoredLastTurnEndedAt(options), // PATCH(cache-state)
+      lastResponseAt: restoredLastResponseAt(options), // PATCH(cache-state)
       lastUsage: options?.lastUsage,
       lastError: options?.lastError,
       attention: resolveInitialAttention(options?.attention),
@@ -4588,6 +4598,7 @@ export class AgentManager {
         return undefined;
       case "usage_updated":
         agent.lastUsage = event.usage;
+        noteResponse(agent, options); // PATCH(cache-state): providers report usage for answers only
         this.emitState(agent);
         return undefined;
       case "mode_changed":

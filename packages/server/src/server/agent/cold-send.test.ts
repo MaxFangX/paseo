@@ -37,6 +37,15 @@ describe("coldSendNote", () => {
     expect(coldSendNote(agent({ provider: "codex" }), NOW)).toBeNull();
   });
 
+  it("dates the cache from the last response, which a refused turn leaves alone", () => {
+    const refused = { lastResponseAt: new Date(NOW - 61 * MINUTE) };
+    expect(coldSendNote(agent({ ...refused, lastTurnEndedAt: new Date(NOW - MINUTE) }), NOW)).toBe(
+      NOTE,
+    );
+    const answered = { lastResponseAt: new Date(NOW - 59 * MINUTE) };
+    expect(coldSendNote(agent(answered), NOW)).toBeNull();
+  });
+
   it("stays quiet when the last turn end or the usage is unknown", () => {
     expect(coldSendNote(agent({ lastTurnEndedAt: null }), NOW)).toBeNull();
     expect(coldSendNote(agent({ lastUsage: undefined }), NOW)).toBeNull();
