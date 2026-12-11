@@ -1,0 +1,5 @@
+{
+  "id": "bypass-auto-deny",
+  "description": "Denies tool prompts from Claude agents in Bypass mode, with the reason",
+  "requirements": { "paseo": ">=0.13.0" }
+}

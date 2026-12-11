@@ -13,7 +13,7 @@ import path from "node:path";
 import { LRUCache } from "lru-cache";
 import stripAnsi from "strip-ansi";
 import { createImportDescriptorScheduler } from "./import-descriptor-scheduler.js";
-import { bypassApprovesAsk } from "./bypass-approval.js";
+import { bypassApprovesAsk } from "./bypass-auto-deny-gate.js"; // PATCH(bypass-auto-deny)
 import {
   type AgentDefinition,
   type CanUseTool,

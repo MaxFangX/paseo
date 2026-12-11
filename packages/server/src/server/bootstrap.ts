@@ -4,6 +4,7 @@ import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
+import { followBypassAutoDeny } from "./agent/providers/claude/bypass-auto-deny-gate.js"; // PATCH(bypass-auto-deny)
 import {
   createFinishSubscriptions,
   createFinishObservation,
@@ -2159,6 +2160,7 @@ async function assemblePaseoDaemon({
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
+            followBypassAutoDeny(pluginRuntime); // PATCH(bypass-auto-deny)
             // Scheduled runs open agents, so dispatch waits until plugins have started.
             await scheduleService.start();
             providerSnapshotManager.settlePluginProviders();
