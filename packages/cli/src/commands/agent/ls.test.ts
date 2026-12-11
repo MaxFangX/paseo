@@ -234,14 +234,16 @@ describe("runLsCommand", () => {
   });
 
   // PATCH(cache-state)
-  it("reports when each agent's last turn ended, null when the daemon has no time", async () => {
+  it("reports each agent's last turn end and answer, null when the daemon has none", async () => {
     const daemon = createPagingClient();
     const client = {
       ...daemon,
       fetchAgents: async (...args: Parameters<typeof daemon.fetchAgents>) => {
         const page = await daemon.fetchAgents(...args);
         for (const { agent } of page.entries) {
-          if (agent.title === "agent 2") agent.lastTurnEndedAt = "2026-11-20T12:00:00.000Z";
+          if (agent.title !== "agent 2") continue;
+          agent.lastTurnEndedAt = "2026-11-20T12:00:00.000Z";
+          agent.lastResponseAt = "2026-11-20T11:00:00.000Z";
         }
         return page;
       },
@@ -249,10 +251,10 @@ describe("runLsCommand", () => {
 
     const result = await listAgents({ daemonTarget, all: true, global: true }, async () => client);
 
-    expect(result.data.map((item) => item.lastTurnEndedAt)).toEqual([
-      null,
-      "2026-11-20T12:00:00.000Z",
-      null,
+    expect(result.data.map((item) => [item.lastTurnEndedAt, item.lastResponseAt])).toEqual([
+      [null, null],
+      ["2026-11-20T12:00:00.000Z", "2026-11-20T11:00:00.000Z"],
+      [null, null],
     ]);
   });
 });

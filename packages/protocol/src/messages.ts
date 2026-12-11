@@ -1076,6 +1076,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   lastUserMessageAt: z.string().nullable(),
   // PATCH(cache-state): ISO time the agent's last live turn ended; absent when unknown.
   lastTurnEndedAt: z.string().nullable().optional(),
+  // PATCH(cache-state): ISO time the agent's provider last answered a request; absent when unknown.
+  lastResponseAt: z.string().nullable().optional(),
   status: AgentStatusSchema,
   backgroundWork: AgentBackgroundWorkSummarySchema.optional(),
   /**

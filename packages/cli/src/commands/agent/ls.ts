@@ -46,6 +46,7 @@ export interface AgentListItem extends Pick<
   contextWindowUsedTokens: number | null;
   contextWindowMaxTokens: number | null;
   lastTurnEndedAt: string | null; // PATCH(cache-state): ISO time, null when the daemon has none.
+  lastResponseAt: string | null; // PATCH(cache-state): ISO time, null when the daemon has none.
 }
 
 /** Helper to get relative time string */
@@ -117,6 +118,7 @@ function toListItem(agent: AgentSnapshotPayload): AgentListItem {
     contextWindowUsedTokens: agent.lastUsage?.contextWindowUsedTokens ?? null, // PATCH(ls-context-usage)
     contextWindowMaxTokens: agent.lastUsage?.contextWindowMaxTokens ?? null,
     lastTurnEndedAt: agent.lastTurnEndedAt ?? null, // PATCH(cache-state)
+    lastResponseAt: agent.lastResponseAt ?? null, // PATCH(cache-state)
   };
 }
 

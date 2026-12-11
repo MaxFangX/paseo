@@ -175,7 +175,14 @@ import { withTimeout } from "../../utils/promise-timeout.js";
 import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
 import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
 // PATCH(cache-state)
-import { noteTurnEnd, restoredLastTurnEndedAt, storedLastTurnEndedAt } from "./cache-state.js";
+import {
+  noteResponse,
+  noteTurnEnd,
+  restoredLastResponseAt,
+  restoredLastTurnEndedAt,
+  storedLastResponseAt,
+  storedLastTurnEndedAt,
+} from "./cache-state.js";
 
 const RELOAD_SESSION_CLOSE_TIMEOUT_MS = 3_000;
 const INTERRUPT_SESSION_TIMEOUT_MS = 30_000;
@@ -807,6 +814,7 @@ interface ManagedAgentBase {
   attention: AttentionState;
   quietTurn?: boolean; // PATCH(quiet-compact): see quiet-turns.ts
   lastTurnEndedAt?: Date | null; // PATCH(cache-state): see cache-state.ts
+  lastResponseAt?: Date | null; // PATCH(cache-state): see cache-state.ts
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
   unsubscribeSession: (() => void) | null;
@@ -2693,6 +2701,7 @@ export class AgentManager {
           }
         : {}),
       lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
+      lastResponseAt: storedLastResponseAt(record), // PATCH(cache-state)
       workspaceId,
       launchEnv,
       persistence:
@@ -3534,6 +3543,7 @@ export class AgentManager {
         updatedAt: existing.updatedAt,
         lastUserMessageAt: existing.lastUserMessageAt,
         lastTurnEndedAt: existing.lastTurnEndedAt, // PATCH(cache-state)
+        lastResponseAt: existing.lastResponseAt, // PATCH(cache-state)
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
         lastError: preservedLastError,
@@ -4177,6 +4187,7 @@ export class AgentManager {
         persistence: record.persistence ?? null,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastTurnEndedAt: storedLastTurnEndedAt(record), // PATCH(cache-state)
+        lastResponseAt: storedLastResponseAt(record), // PATCH(cache-state)
         lastUsage: undefined,
         sessionMetrics: record.sessionMetrics,
         lastError: record.lastError ?? undefined,
@@ -6977,6 +6988,7 @@ export class AgentManager {
       updatedAt?: Date;
       lastUserMessageAt?: Date | null;
       lastTurnEndedAt?: Date | null; // PATCH(cache-state)
+      lastResponseAt?: Date | null; // PATCH(cache-state)
       labels?: Record<string, string>;
       metadata?: AgentMetadata;
       providerHistory?: readonly TimelineEntry[];
@@ -7311,6 +7323,7 @@ export class AgentManager {
           updatedAt?: Date;
           lastUserMessageAt?: Date | null;
           lastTurnEndedAt?: Date | null; // PATCH(cache-state)
+          lastResponseAt?: Date | null; // PATCH(cache-state)
           labels?: Record<string, string>;
           metadata?: AgentMetadata;
           lastUsage?: AgentUsage;
@@ -7364,6 +7377,7 @@ export class AgentManager {
       ),
       lastUserMessageAt: options?.lastUserMessageAt ?? null,
       lastTurnEndedAt: restoredLastTurnEndedAt(options), // PATCH(cache-state)
+      lastResponseAt: restoredLastResponseAt(options), // PATCH(cache-state)
       lastUsage: options?.lastUsage,
       sessionMetrics: options?.sessionMetrics,
       lastError: options?.lastError,
@@ -8049,6 +8063,7 @@ export class AgentManager {
         return undefined;
       case "usage_updated":
         agent.lastUsage = event.usage;
+        noteResponse(agent, event.usage, options); // PATCH(cache-state)
         this.emitState(agent);
         return undefined;
       case "session_metrics_updated":

@@ -65,6 +65,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   lastActivityAt: z.string().optional(),
   lastUserMessageAt: z.string().nullable().optional(),
   lastTurnEndedAt: z.string().nullable().optional(), // PATCH(cache-state)
+  lastResponseAt: z.string().nullable().optional(), // PATCH(cache-state)
   title: z.string().nullable().optional(),
   labels: z.record(z.string(), z.string()).default({}),
   metadata: z.record(z.string(), z.custom<JsonValue>()).default({}),
