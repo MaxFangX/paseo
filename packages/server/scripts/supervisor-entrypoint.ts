@@ -14,6 +14,7 @@ import { PRIVATE_FILE_MODE } from "../src/server/private-files.js";
 import { loadPersistedConfig } from "../src/server/persisted-config.js";
 import { runSupervisor } from "./supervisor.js";
 import { resolveSupervisorLogFile } from "./supervisor-log-config.js";
+import { createWorkerDiagnostics } from "./worker-diagnostics.js"; // PATCH(heap-diagnostics)
 
 process.title = "Paseo Supervisor";
 
@@ -110,6 +111,9 @@ async function main(): Promise<void> {
   const paseoHome = resolvePaseoHome(workerEnv);
   const persistedConfig = loadPersistedConfig(paseoHome);
   const supervisorLogFile = resolveSupervisorLogFile(paseoHome, persistedConfig, workerEnv);
+  // PATCH(heap-diagnostics)
+  const workerDiagnostics = createWorkerDiagnostics(paseoHome);
+  workerExecArgv.push(...workerDiagnostics.nodeArgs);
 
   try {
     await acquirePidLock(paseoHome, null, {
@@ -156,6 +160,7 @@ async function main(): Promise<void> {
       ? (resolvedWorkerEntry) => ({
           command: process.execPath,
           args: [
+            ...workerDiagnostics.nodeArgs, // PATCH(heap-diagnostics)
             packagedNodeEntrypointRunner,
             "node-script",
             resolvedWorkerEntry,
@@ -169,6 +174,7 @@ async function main(): Promise<void> {
       : undefined,
     restartOnCrash: true,
     logFile: supervisorLogFile,
+    workerDiagnostics, // PATCH(heap-diagnostics)
     onWorkerReady: async ({ listen, serverId }) => {
       await updatePidLock(paseoHome, { listen, serverId }, { ownerPid: process.pid });
     },
