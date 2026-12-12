@@ -5,6 +5,7 @@ import {
   type RotatingFileStream,
 } from "rotating-file-stream";
 import { signalProcessTree } from "../src/utils/tree-kill.js";
+import { recordWorkerChildren } from "./worker-orphans.js"; // PATCH(orphan-sweep)
 
 const WORKER_HEARTBEAT_INTERVAL_MS = 1_000;
 const WORKER_TERMINATION_GRACE_MS = 10_000;
@@ -298,6 +299,7 @@ export function runSupervisor(options: SupervisorOptions): SupervisorController 
     }
 
     const currentChild = child;
+    const workerChildren = recordWorkerChildren(currentChild); // PATCH(orphan-sweep)
     let reachedReady = false;
     // Serialize endpoint writes with exit/clear before allowing another worker to spawn.
     const heartbeat = setInterval(() => {
@@ -410,6 +412,19 @@ export function runSupervisor(options: SupervisorOptions): SupervisorController 
               ? `Worker crashed (${exitDescriptor}). Restarting worker...`
               : `Worker exited (${exitDescriptor}). Restarting worker...`,
           );
+          // PATCH(orphan-sweep): a crashed worker's children outlive it; stop them before the
+          // respawn. A shutdown requested meanwhile sees no worker and exits once `publication`,
+          // which now includes the sweep, settles.
+          if (crashed) {
+            publication = publication.then(() => workerChildren.sweep(writeLifecycleLog));
+            void publication.then(() => {
+              if (!shuttingDown) {
+                spawnWorker();
+              }
+              return;
+            });
+            return;
+          }
           spawnWorker();
           return;
         }
