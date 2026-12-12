@@ -7,6 +7,7 @@ import { resolvePaseoHome } from "./paseo-home.js";
 import { createRootLogger } from "./logger.js";
 import type { DaemonLifecycleIntent } from "./bootstrap.js";
 import { getProcessDiagnostics } from "./process-diagnostics.js";
+import { startHeapWatch } from "./heap-watch.js"; // PATCH(heap-diagnostics)
 
 process.title = "Paseo Daemon";
 
@@ -145,6 +146,7 @@ async function main() {
       variable,
     });
   }
+  startHeapWatch({ paseoHome, logger }); // PATCH(heap-diagnostics)
   let daemon: Awaited<ReturnType<typeof createPaseoDaemon>> | null = null;
   let shutdownPromise: Promise<number> | null = null;
   let exitHookInstalled = false;

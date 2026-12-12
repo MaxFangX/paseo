@@ -6,6 +6,7 @@ import {
 } from "rotating-file-stream";
 import { signalProcessTree } from "../src/utils/tree-kill.js";
 import { recordWorkerChildren } from "./worker-orphans.js"; // PATCH(orphan-sweep)
+import type { WorkerDiagnostics } from "./worker-diagnostics.js"; // PATCH(heap-diagnostics)
 
 const WORKER_HEARTBEAT_INTERVAL_MS = 1_000;
 const WORKER_TERMINATION_GRACE_MS = 10_000;
@@ -75,6 +76,7 @@ interface SupervisorOptions {
   // exit except a keep-terminals stop. A crash restart keeps terminals and skips it.
   cleanupTerminals?: (log: SupervisorLifecycleLog) => Promise<void>;
   logFile?: SupervisorLogFileOptions;
+  workerDiagnostics?: WorkerDiagnostics; // PATCH(heap-diagnostics)
 }
 
 export interface SupervisorController {
@@ -334,6 +336,7 @@ export function runSupervisor(options: SupervisorOptions): SupervisorController 
       return;
     }
 
+    options.workerDiagnostics?.prepare(writeLifecycleLog); // PATCH(heap-diagnostics)
     const spawnSpec = resolveWorkerSpawnSpec?.(workerEntry) ?? null;
     // The supervisor receives terminal signals and orders shutdown over IPC.
     // Providers must stay alive until the worker has captured restart recovery.
@@ -494,6 +497,7 @@ export function runSupervisor(options: SupervisorOptions): SupervisorController 
           // respawn and any terminal cleanup. A shutdown requested meanwhile sees no worker and
           // exits once `publication`, which now includes the sweep, settles.
           if (crashed) {
+            options.workerDiagnostics?.logCrash(writeLifecycleLog); // PATCH(heap-diagnostics)
             publication = publication.then(() => workerChildren.sweep(writeLifecycleLog));
             void publication
               .then(() => (closeTerminals ? runTerminalCleanup("before_respawn") : undefined))
