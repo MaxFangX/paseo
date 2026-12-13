@@ -6,9 +6,10 @@ import {
   generateStructuredAgentResponseWithFallback,
 } from "./agent/agent-response-loop.js";
 import {
-  resolveStructuredGenerationProviders,
-  type StructuredGenerationDaemonConfig,
-} from "./agent/structured-generation-providers.js";
+  resolveGenerationProviders,
+  type ConfidentialProviderLookup,
+} from "./agent/confidential-generation.js"; // PATCH(confidential-provider)
+import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
 import {
   buildAgentBranchNameSeed,
   type WorkspaceNamingContext,
@@ -27,7 +28,8 @@ export interface GenerateBranchNameFromFirstAgentContextOptions {
   agentManager: AgentManager;
   cwd: string;
   workspaceGitService?: Pick<WorkspaceGitService, "resolveRepoRoot">;
-  providerSnapshotManager?: Pick<ProviderSnapshotManager, "listProviders">;
+  providerSnapshotManager?: Pick<ProviderSnapshotManager, "listProviders"> &
+    ConfidentialProviderLookup; // PATCH(confidential-provider)
   daemonConfig?: StructuredGenerationDaemonConfig | null;
   currentSelection?: {
     provider?: string | null;
@@ -107,11 +109,14 @@ export async function generateBranchNameFromFirstAgentContext(
 
   try {
     const providers = options.providerSnapshotManager
-      ? await resolveStructuredGenerationProviders({
+      ? await resolveGenerationProviders({
           cwd: options.cwd,
           providerSnapshotManager: options.providerSnapshotManager,
           daemonConfig: options.daemonConfig,
           currentSelection: options.currentSelection,
+          // PATCH(confidential-provider): the prompt belongs to the first agent's provider.
+          source: options.firstAgentContext,
+          unknownSource: "none",
         })
       : [];
     const result = await generator({

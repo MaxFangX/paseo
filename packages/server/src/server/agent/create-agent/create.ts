@@ -28,6 +28,7 @@ import {
 } from "./intent.js";
 import type { ProviderOptions, UploadedImage } from "@getpaseo/protocol/agent-types";
 import { foldFeatureValues, type LegacyFeatureValues } from "../option-controls.js";
+import { firstAgentSource, type FirstAgentSource } from "../confidential-generation.js"; // PATCH(confidential-provider)
 
 /** How a workspace this creation makes inherits its creator's visibility. */
 interface McpWorkspaceIntent {
@@ -318,6 +319,7 @@ async function resolveMcpCreateAgent(
     worktree: input.worktree,
     initialPrompt: input.initialPrompt ?? "",
     workspaceIntent,
+    source: firstAgentSource(resolvedProviderModel), // PATCH(confidential-provider)
   });
   if (createdWorktree) input.onWorktreeCreated?.(createdWorktree);
   const intent = await resolveCreateAgentIntent({
@@ -547,6 +549,7 @@ async function resolveMcpCwd(params: {
   cwd: string;
   initialPrompt: string;
   workspaceIntent: McpWorkspaceIntent;
+  source: FirstAgentSource; // PATCH(confidential-provider)
   worktree: CreateAgentFromMcpInput["worktree"];
 }): Promise<{
   resolvedCwd: string;
@@ -582,7 +585,7 @@ async function resolveMcpCwd(params: {
       baseBranch: worktree.baseBranch,
       action: worktree.action,
       githubPrNumber: worktree.githubPrNumber,
-      firstAgentContext: { prompt: params.initialPrompt },
+      firstAgentContext: { prompt: params.initialPrompt, ...params.source }, // PATCH(confidential-provider)
 
       paseoHome: dependencies.paseoHome,
       worktreesRoot: dependencies.worktreesRoot,

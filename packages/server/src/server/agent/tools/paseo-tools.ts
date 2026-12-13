@@ -90,6 +90,7 @@ import {
   type UpdateScheduleInput,
 } from "@getpaseo/protocol/schedule/types";
 import type { ProviderSnapshotManager } from "../provider-snapshot-manager.js";
+import { firstAgentSourceFromArg } from "../confidential-generation.js"; // PATCH(confidential-provider)
 import {
   AgentModelSchema,
   AgentProviderEnum,
@@ -2193,6 +2194,7 @@ function createToolCatalog(
         const parsed = parseToolArguments(legacyAgentToAgentCreateAgentArgsSchema, args);
         const { cwd, workspaceId } = await resolveCreateAgentWorkspace(parsed.workspace, {
           prompt: parsed.initialPrompt,
+          ...firstAgentSourceFromArg(parsed.provider), // PATCH(confidential-provider)
         });
         return {
           kind: "agent-scoped",
@@ -2205,6 +2207,7 @@ function createToolCatalog(
       const parsed = parseToolArguments(agentToAgentCreateAgentArgsSchema, args);
       const { cwd, workspaceId } = await resolveCanonicalCreateAgentWorkspace(parsed.workspaceId, {
         prompt: parsed.initialPrompt,
+        ...firstAgentSourceFromArg(parsed.provider), // PATCH(confidential-provider)
       });
       return {
         kind: "agent-scoped",
@@ -2230,6 +2233,7 @@ function createToolCatalog(
       }
       const { cwd, workspaceId } = await resolveCreateAgentWorkspace(parsedArgs.workspace, {
         prompt: parsedArgs.initialPrompt,
+        ...firstAgentSourceFromArg(parsedArgs.provider), // PATCH(confidential-provider)
       });
       return {
         kind: "top-level",
@@ -2242,7 +2246,10 @@ function createToolCatalog(
     const parsedArgs = parseToolArguments(canonicalTopLevelCreateAgentArgsSchema, args);
     const { cwd, workspaceId } = await resolveCanonicalCreateAgentWorkspace(
       parsedArgs.workspaceId,
-      { prompt: parsedArgs.initialPrompt },
+      {
+        prompt: parsedArgs.initialPrompt,
+        ...firstAgentSourceFromArg(parsedArgs.provider), // PATCH(confidential-provider)
+      },
     );
     return {
       kind: "top-level",

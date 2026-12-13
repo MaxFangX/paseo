@@ -74,6 +74,7 @@ import {
   systemProviderRefreshTimers,
   type ProviderRefreshTimers,
 } from "./provider-refresh-schedule.js";
+import { confidentialProviderIds } from "./confidential-generation.js"; // PATCH(confidential-provider)
 
 type TargetUsageScope = Extract<UsageScope, { kind: "session" }>;
 interface TargetUsageScopeCacheEntry {
@@ -568,6 +569,11 @@ export class ProviderSnapshotManager {
       }
     }
     return { providerDefinitions, clients };
+  }
+
+  // PATCH(confidential-provider)
+  confidentialProviderIds(): ReadonlySet<string> {
+    return confidentialProviderIds(this.providerOverrides);
   }
 
   /** Called after built-in and configured plugin startup has completed, including disabled plugins. */

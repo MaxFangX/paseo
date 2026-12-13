@@ -290,6 +290,7 @@ export function createProviderSnapshotManagerStub(): {
   const destroy = vi.fn<ProviderSnapshotManager["destroy"]>();
   const stub = {
     supportsConfigRequiredProvider: () => false,
+    confidentialProviderIds: () => new Set<string>(), // PATCH(confidential-provider)
     getSnapshot,
     refreshSnapshotForCwd,
     refreshSettingsSnapshot,

@@ -28,6 +28,7 @@ import type {
   UpdateScheduleNewAgentConfig,
 } from "@getpaseo/protocol/schedule/types";
 import type { FirstAgentContext } from "@getpaseo/protocol/messages";
+import { firstAgentSource } from "../agent/confidential-generation.js"; // PATCH(confidential-provider)
 
 const SCHEDULE_TICK_INTERVAL_MS = 1000;
 
@@ -1179,7 +1180,7 @@ export class ScheduleService {
     config: Extract<ScheduleTarget, { type: "new-agent" }>["config"],
     prompt: string,
   ): Promise<PersistedWorkspaceRecord> {
-    const firstAgentContext = { prompt };
+    const firstAgentContext = { prompt, ...firstAgentSource(config) }; // PATCH(confidential-provider)
     switch (config.isolation ?? "local") {
       case "local":
         return this.createDirectoryWorkspace({ cwd: config.cwd, firstAgentContext });

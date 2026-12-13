@@ -200,6 +200,7 @@ import {
   type WorkspaceNamingContext,
 } from "./agent/prompt-attachments.js";
 import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
+import { firstAgentSource } from "./agent/confidential-generation.js"; // PATCH(confidential-provider)
 import {
   getAgentStreamEventTurnId,
   type AgentPersistenceHandle,
@@ -1255,6 +1256,7 @@ export class Session {
           providerSnapshotManager,
           readDaemonConfig: () => this.readStructuredGenerationDaemonConfig(),
           getFocusedSelection: (cwd) => this.getFocusedAgentSelectionForCwd(cwd),
+          listCheckoutAgents: () => this.agentStorage.listAll(), // PATCH(confidential-provider)
           logger: this.sessionLogger,
         }),
         logger: this.sessionLogger,
@@ -5203,6 +5205,7 @@ export class Session {
                   ? {
                       prompt: agentInput.initialPrompt?.trim() || undefined,
                       attachments: agentInput.attachments,
+                      ...firstAgentSource(agentInput.config), // PATCH(confidential-provider)
                     }
                   : request.firstAgentContext,
               },
@@ -5402,7 +5405,11 @@ export class Session {
       });
 
       const firstAgentContext = withInlineImageCount(
-        { prompt: trimmedPrompt || undefined, attachments },
+        {
+          prompt: trimmedPrompt || undefined,
+          attachments,
+          ...firstAgentSource(config), // PATCH(confidential-provider)
+        },
         images,
       );
       const workspacePromptTitle = resolveFirstAgentPromptTitle(firstAgentContext);
