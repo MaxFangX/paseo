@@ -40,6 +40,28 @@ describe("server config", () => {
     expect(config.providerCatalogRefreshTimeoutMs).toBe(180_000);
   });
 
+  // PATCH(confidential-provider)
+  test("loads a provider's confidential mark", async () => {
+    const paseoHome = await mkdtemp(path.join(os.tmpdir(), "paseo-config-confidential-"));
+    roots.push(paseoHome);
+    await writeFile(
+      path.join(paseoHome, "config.json"),
+      JSON.stringify({
+        agents: {
+          providers: {
+            sealed: { extends: "claude", label: "Sealed", confidential: true },
+            open: { extends: "claude", label: "Open" },
+          },
+        },
+      }),
+    );
+
+    const config = loadConfig(paseoHome, { env: {} });
+
+    expect(config.providerOverrides?.sealed?.confidential).toBe(true);
+    expect(config.providerOverrides?.open?.confidential).toBeUndefined();
+  });
+
   test("resolves reload state from the supplied validated snapshot", async () => {
     const paseoHome = await mkdtemp(path.join(os.tmpdir(), "paseo-config-snapshot-"));
     roots.push(paseoHome);

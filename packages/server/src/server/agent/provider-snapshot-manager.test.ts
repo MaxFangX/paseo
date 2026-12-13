@@ -1537,6 +1537,28 @@ describe("ProviderSnapshotManager applyMutableProviderConfig", () => {
     }
   });
 
+  // PATCH(confidential-provider)
+  test("keeps a provider's confidential mark across a settings change", () => {
+    const manager = new ProviderSnapshotManager({
+      logger: createTestLogger(),
+      providerOverrides: {
+        sealed: { extends: "claude", label: "Sealed", confidential: true },
+        open: { extends: "claude", label: "Open" },
+      },
+    });
+    try {
+      expect([...manager.confidentialProviderIds()]).toEqual(["sealed"]);
+
+      manager.applyMutableProviderConfig({ sealed: { enabled: false } });
+      expect([...manager.confidentialProviderIds()]).toEqual(["sealed"]);
+
+      manager.applyMutableProviderConfig({}, { removeProviders: ["sealed"] });
+      expect(manager.confidentialProviderIds().size).toBe(0);
+    } finally {
+      manager.destroy();
+    }
+  });
+
   test("drops disabled built-in providers from clients while preserving providerDefinitions", () => {
     const manager = new ProviderSnapshotManager({
       logger: createTestLogger(),

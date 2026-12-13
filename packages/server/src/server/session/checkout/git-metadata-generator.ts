@@ -8,7 +8,12 @@ import {
 import type { AgentManager } from "../../agent/agent-manager.js";
 import type { ProviderSnapshotManager } from "../../agent/provider-snapshot-manager.js";
 import {
-  resolveStructuredGenerationProviders,
+  resolveCheckoutSource,
+  resolveGenerationProviders,
+  type CheckoutAgent,
+  type ConfidentialProviderLookup,
+} from "../../agent/confidential-generation.js"; // PATCH(confidential-provider)
+import {
   type ResolveStructuredGenerationProvidersOptions,
   type StructuredGenerationDaemonConfig,
 } from "../../agent/structured-generation-providers.js";
@@ -196,20 +201,32 @@ export function createGitMetadataGenerator(deps: {
  */
 export function createAgentStructuredTextGeneration(deps: {
   agentManager: AgentManager;
-  providerSnapshotManager: Pick<ProviderSnapshotManager, "listProviders">;
+  providerSnapshotManager: Pick<ProviderSnapshotManager, "listProviders"> &
+    ConfidentialProviderLookup; // PATCH(confidential-provider)
   readDaemonConfig: () => StructuredGenerationDaemonConfig;
   getFocusedSelection: (
     cwd: string,
   ) => ResolveStructuredGenerationProvidersOptions["currentSelection"];
+  listCheckoutAgents?: () => Promise<readonly CheckoutAgent[]>; // PATCH(confidential-provider)
   logger: StructuredGenerationLogger;
 }): StructuredTextGeneration {
   return {
     async generate({ cwd, prompt, schema, schemaName, agentTitle }) {
-      const providers = await resolveStructuredGenerationProviders({
+      // PATCH(confidential-provider): the diff of a checkout with a confidential agent
+      // goes only to confidential providers.
+      const currentSelection = deps.getFocusedSelection(cwd);
+      const providers = await resolveGenerationProviders({
         cwd,
         providerSnapshotManager: deps.providerSnapshotManager,
         daemonConfig: deps.readDaemonConfig(),
-        currentSelection: deps.getFocusedSelection(cwd),
+        currentSelection,
+        source: await resolveCheckoutSource({
+          cwd,
+          focused: currentSelection,
+          providerSnapshotManager: deps.providerSnapshotManager,
+          listAgents: deps.listCheckoutAgents,
+        }),
+        unknownSource: "any",
       });
       return generateStructuredAgentResponseWithFallback({
         manager: deps.agentManager,

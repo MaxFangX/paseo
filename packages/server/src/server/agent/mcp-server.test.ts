@@ -1623,7 +1623,7 @@ describe("create_agent MCP tool", () => {
 
     expect(ensureWorkspace).toHaveBeenCalledWith(
       existingCwd,
-      { prompt: "Do work" },
+      { prompt: "Do work", provider: "codex", model: "gpt-5.4" }, // PATCH(confidential-provider)
       { callerWorkspaceId: undefined },
     );
     expect(spies.agentManager.createAgent).toHaveBeenCalledWith(

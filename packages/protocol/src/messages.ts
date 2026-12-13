@@ -2608,6 +2608,9 @@ export const PaseoWorktreeArchiveRequestSchema = z.object({
 export const FirstAgentContextSchema = z.object({
   prompt: z.string().optional(),
   attachments: AgentAttachmentsSchema,
+  // PATCH(confidential-provider): the provider and model the prompt is for.
+  provider: z.string().optional(),
+  model: z.string().optional(),
 });
 
 export const CreatePaseoWorktreeRequestSchema = z.object({

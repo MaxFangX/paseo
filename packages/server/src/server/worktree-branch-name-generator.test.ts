@@ -68,6 +68,27 @@ function createStructuredGenerator(result: { title: string; branch: string }) {
   return { generateStructured, calls };
 }
 
+// PATCH(confidential-provider): Claude with a Haiku model, and a provider marked confidential.
+function createConfidentialSnapshots() {
+  return {
+    listProviders: async () => [
+      {
+        provider: "claude",
+        status: "ready" as const,
+        enabled: true,
+        models: [{ provider: "claude", id: "claude-haiku", label: "Haiku", isDefault: true }],
+      },
+      {
+        provider: "sealed",
+        status: "ready" as const,
+        enabled: true,
+        models: [{ provider: "sealed", id: "deepseek", label: "DeepSeek", isDefault: true }],
+      },
+    ],
+    confidentialProviderIds: () => new Set(["sealed"]),
+  };
+}
+
 describe("generateBranchNameFromFirstAgentContext", () => {
   test("returns title and branch independently — branch is not a slug of the title", async () => {
     const structured = createStructuredGenerator({
@@ -228,6 +249,41 @@ describe("generateBranchNameFromFirstAgentContext", () => {
     expect(firstCall.providers).toEqual([
       { provider: "focused-provider", model: "selected-model", thinkingOptionId: "medium" },
     ]);
+  });
+
+  // PATCH(confidential-provider)
+  test("names a confidential provider's prompt with that provider only", async () => {
+    const structured = createStructuredGenerator({ title: "Sealed task", branch: "sealed-task" });
+
+    const result = await generateBranchNameFromFirstAgentContext({
+      agentManager: {} as AgentManager,
+      cwd: "/tmp/repo",
+      providerSnapshotManager: createConfidentialSnapshots(),
+      currentSelection: { provider: "claude", model: "claude-haiku" },
+      firstAgentContext: { prompt: "Fix the login flow", provider: "sealed" },
+      logger: createLogger(),
+      deps: { generateStructuredAgentResponseWithFallback: structured.generateStructured },
+    });
+
+    expect(result?.title).toBe("Sealed task");
+    expect(structured.calls[0]?.providers).toEqual([{ provider: "sealed", model: "deepseek" }]);
+  });
+
+  // PATCH(confidential-provider)
+  test("offers no provider when a provider is confidential and the prompt's is unknown", async () => {
+    const structured = createStructuredGenerator({ title: "Any task", branch: "any-task" });
+
+    await generateBranchNameFromFirstAgentContext({
+      agentManager: {} as AgentManager,
+      cwd: "/tmp/repo",
+      providerSnapshotManager: createConfidentialSnapshots(),
+      currentSelection: { provider: "claude", model: "claude-haiku" },
+      firstAgentContext: { prompt: "Fix the login flow" },
+      logger: createLogger(),
+      deps: { generateStructuredAgentResponseWithFallback: structured.generateStructured },
+    });
+
+    expect(structured.calls[0]?.providers).toEqual([]);
   });
 
   test("tries only the manual model and logs its failure", async () => {

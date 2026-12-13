@@ -51,6 +51,7 @@ import {
 } from "./agent-configuration-validator.js";
 import type { ProviderRegistration } from "@getpaseo/plugin/server/provider";
 import { PluginAgentClientRegistry } from "./plugin-provider.js";
+import { confidentialProviderIds } from "./confidential-generation.js"; // PATCH(confidential-provider)
 
 const DEFAULT_REFRESH_TIMEOUT_MS = 120_000;
 const MAX_REFRESH_TIMEOUT_MS = 2_147_483_647;
@@ -382,6 +383,11 @@ export class ProviderSnapshotManager {
       }
     }
     return { providerDefinitions, clients };
+  }
+
+  // PATCH(confidential-provider)
+  confidentialProviderIds(): ReadonlySet<string> {
+    return confidentialProviderIds(this.providerOverrides);
   }
 
   /** Called after built-in and configured plugin startup has completed, including disabled plugins. */

@@ -720,6 +720,24 @@ Every entry under `agents.providers` accepts these fields:
 | `enabled`          | `boolean`                 | No                | Set to `false` to hide the provider (default: `true`)              |
 | `order`            | `number`                  | No                | Sort order in the provider list                                    |
 
+`PATCH(confidential-provider)`, fork-only. `confidential: true` keeps a provider's content on confidential providers when Paseo generates metadata. Confidential content goes to the confidential providers in `agents.metadataGeneration.providers`, in that list's order, then to the source's own provider and model. Other entries of the list are skipped, and so are the built-in defaults.
+
+- A workspace's first prompt is confidential when the agent it is for runs on a confidential provider. If no candidate answers, the workspace keeps the title taken from the prompt.
+- When any provider is confidential and the client does not say which provider a first prompt is for, the prompt counts as confidential. The daemon knows the provider when the agent is created with the workspace, by `create_agent`, or by a schedule.
+- A checkout's diff, for a commit message or PR text, is confidential when the focused agent or any unarchived agent with that working directory runs on a confidential provider.
+
+To generate everything with one confidential model, list it first:
+
+```json
+{
+  "agents": {
+    "metadataGeneration": {
+      "providers": [{ "provider": "claude-confidential", "model": "<model id>" }]
+    }
+  }
+}
+```
+
 ### Model definition
 
 Each entry in the `models` array:

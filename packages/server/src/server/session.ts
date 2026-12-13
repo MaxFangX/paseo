@@ -139,6 +139,7 @@ import { buildAgentMoveResponse } from "./agent/move-agent.js"; // PATCH(agent-m
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
 import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
+import { firstAgentSource } from "./agent/confidential-generation.js"; // PATCH(confidential-provider)
 import {
   getAgentStreamEventTurnId,
   type AgentPersistenceHandle,
@@ -987,6 +988,7 @@ export class Session {
           providerSnapshotManager,
           readDaemonConfig: () => this.readStructuredGenerationDaemonConfig(),
           getFocusedSelection: (cwd) => this.getFocusedAgentSelectionForCwd(cwd),
+          listCheckoutAgents: () => this.agentStorage.list(), // PATCH(confidential-provider)
           logger: this.sessionLogger,
         }),
         logger: this.sessionLogger,
@@ -4219,7 +4221,11 @@ export class Session {
               {
                 ...request,
                 firstAgentContext: agentInput
-                  ? { prompt: agentInput.initialPrompt, attachments: agentInput.attachments }
+                  ? {
+                      prompt: agentInput.initialPrompt,
+                      attachments: agentInput.attachments,
+                      ...firstAgentSource(agentInput.config), // PATCH(confidential-provider)
+                    }
                   : request.firstAgentContext,
               },
               id,
@@ -4443,6 +4449,7 @@ export class Session {
       const firstAgentContext: FirstAgentContext = {
         ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
         ...(attachments && attachments.length > 0 ? { attachments } : {}),
+        ...firstAgentSource(config), // PATCH(confidential-provider)
       };
       const workspacePromptTitle = resolveFirstAgentPromptTitle(firstAgentContext);
       const createdWorktree = await this.createAgentLifecycleDispatch.createWorktreeForRequest({

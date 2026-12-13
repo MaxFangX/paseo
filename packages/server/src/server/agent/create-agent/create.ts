@@ -22,6 +22,7 @@ import { buildAgentPrompt } from "../prompt-attachments.js";
 import { normalizeClientMessageId, resolveClientMessageId } from "../../client-message-id.js";
 import { resolveRequiredProviderModel, type ResolvedProviderModel } from "../mcp-shared.js";
 import { resolveCreateAgentIntent } from "./intent.js";
+import { firstAgentSource, type FirstAgentSource } from "../confidential-generation.js"; // PATCH(confidential-provider)
 
 export interface CreateAgentCommandDependencies {
   finishSubscriptions?: FinishSubscriptions;
@@ -282,6 +283,7 @@ async function resolveMcpCreateAgent(
     cwd,
     worktree: input.worktree,
     initialPrompt: input.initialPrompt ?? "",
+    source: firstAgentSource(resolvedProviderModel), // PATCH(confidential-provider)
     callerWorkspaceId: parentAgent?.workspaceId,
   });
   if (createdWorktree) input.onWorktreeCreated?.(createdWorktree);
@@ -512,6 +514,7 @@ async function resolveMcpCwd(params: {
   dependencies: CreateAgentCommandDependencies;
   cwd: string;
   initialPrompt: string;
+  source: FirstAgentSource; // PATCH(confidential-provider)
   callerWorkspaceId?: string;
   worktree: CreateAgentFromMcpInput["worktree"];
 }): Promise<{
@@ -548,7 +551,7 @@ async function resolveMcpCwd(params: {
       refName: worktree.refName,
       action: worktree.action,
       githubPrNumber: worktree.githubPrNumber,
-      firstAgentContext: { prompt: params.initialPrompt },
+      firstAgentContext: { prompt: params.initialPrompt, ...params.source }, // PATCH(confidential-provider)
 
       paseoHome: dependencies.paseoHome,
       worktreesRoot: dependencies.worktreesRoot,

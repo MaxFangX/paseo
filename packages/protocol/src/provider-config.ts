@@ -62,6 +62,7 @@ export const ProviderOverrideSchema = z.object({
   additionalModels: z.array(ProviderProfileModelSchema).optional(),
   disallowedTools: z.array(z.string()).optional(),
   idleRetireMinutes: z.number().int().min(0).optional(), // PATCH(idle-retire)
+  confidential: z.boolean().optional(), // PATCH(confidential-provider)
   paseoTools: ProviderPaseoToolsPolicySchema.optional(),
   enabled: z.boolean().optional(),
   order: z.number().optional(),
