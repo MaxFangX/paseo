@@ -23,6 +23,9 @@ export function signalProcess(options: SignalOptions): void | Promise<void> {
   try {
     process.kill(plan.pid, plan.signal);
   } catch (error) {
+    // PATCH(antigravity-kill-eperm): fork-only. macOS answers EPERM, not ESRCH, for a group
+    // whose processes have exited and are not reaped yet. Thrown from a timer, it crashed the daemon.
+    if (error instanceof Error && "code" in error && error.code === "EPERM") return;
     if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
   }
 }
