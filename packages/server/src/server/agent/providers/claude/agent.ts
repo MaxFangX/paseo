@@ -64,6 +64,7 @@ import {
 import { expandTilde } from "../../../../utils/path.js";
 import { parsePartialJsonObject } from "./partial-json.js";
 import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-history.js";
+import { detachString } from "./detach-string.js"; // PATCH(stream-text-retention)
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
@@ -1642,7 +1643,8 @@ class TimelineAssembler {
       if (block.kind === "reasoning" && !block.snapshotApplied && !finalizing) {
         continue;
       }
-      const nextText = block.text.slice(block.emittedLength);
+      // PATCH(stream-text-retention): a bare slice keeps its whole block in memory.
+      const nextText = detachString(block.text.slice(block.emittedLength));
       if (nextText.length === 0) {
         continue;
       }
