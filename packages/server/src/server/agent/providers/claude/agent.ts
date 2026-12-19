@@ -57,6 +57,7 @@ import {
 import { DeferredSteers } from "./deferred-steers.js"; // PATCH(steer-delivery)
 import { parsePartialJsonObject } from "./partial-json.js";
 import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-history.js";
+import { detachString } from "./detach-string.js"; // PATCH(stream-text-retention)
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
@@ -1384,7 +1385,8 @@ class TimelineAssembler {
 
   private emitNewContent(state: TimelineMessageState): AgentTimelineItem[] {
     const items: AgentTimelineItem[] = [];
-    const nextAssistantText = state.assistantText.slice(state.emittedAssistantLength);
+    // PATCH(stream-text-retention): a bare slice keeps its whole message in memory.
+    const nextAssistantText = detachString(state.assistantText.slice(state.emittedAssistantLength));
     if (
       nextAssistantText.length > 0 &&
       nextAssistantText !== INTERRUPT_TOOL_USE_PLACEHOLDER &&
@@ -1394,7 +1396,7 @@ class TimelineAssembler {
       items.push({ type: "assistant_message", text: nextAssistantText, messageId: state.id });
     }
 
-    const nextReasoningText = state.reasoningText.slice(state.emittedReasoningLength);
+    const nextReasoningText = detachString(state.reasoningText.slice(state.emittedReasoningLength)); // PATCH(stream-text-retention)
     if (nextReasoningText.length > 0) {
       state.emittedReasoningLength = state.reasoningText.length;
       items.push({ type: "reasoning", text: nextReasoningText });
