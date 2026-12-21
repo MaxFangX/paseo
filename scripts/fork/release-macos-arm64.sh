@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Fork-only (maxfangx): build an unsigned production macOS arm64 desktop app
-# and publish it to GitHub Releases on the fork, along with tarballs of the
-# CLI's npm packages (see pack-cli.sh).
+# Fork-only (maxfangx): build a production macOS arm64 desktop app, signed
+# with a local certificate rather than a Developer ID, and publish it to
+# GitHub Releases on the fork, along with tarballs of the CLI's npm packages
+# (see pack-cli.sh).
 #
 # Usage: scripts/fork/release-macos-arm64.sh [options]
 #   --branch <name>  Branch the release is named after (default: current git branch)
@@ -23,8 +24,15 @@
 # Publishing requires `gh` authed with push access to the target repo
 # (override with PASEO_FORK_RELEASE_REPO) and HEAD pushed to that repo.
 #
+# Signing identity: the keychain certificate named by PASEO_FORK_SIGN_IDENTITY
+# (default "Paseo Fork Local", self-signed, in the login keychain), or ad-hoc
+# when it is "-" or not in the keychain. macOS ties each privacy answer
+# (Documents, Downloads, ...) to the app's signing identity. An ad-hoc
+# signature is only a hash of the binary, so every release was a new app to
+# it and asked again.
+#
 # Why not electron-builder's dmg/zip targets: without a Developer ID cert the
-# bundle must be uniformly ad-hoc re-signed after packing (electron-builder
+# bundle must be uniformly re-signed after packing (electron-builder
 # leaves mismatched ad-hoc signatures that SIGABRT at launch on arm64), and
 # electron-builder archives before we can re-sign — while repacking with --pd
 # nests Paseo.app inside itself. So build the bare .app (mac.target=dir),
@@ -93,8 +101,13 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
-echo "==> Re-signing $APP with a uniform ad-hoc identity"
-codesign --force --deep --sign - "$APP"
+SIGN_IDENTITY="${PASEO_FORK_SIGN_IDENTITY:-Paseo Fork Local}"
+if [[ "$SIGN_IDENTITY" != "-" ]] && ! security find-certificate -c "$SIGN_IDENTITY" > /dev/null 2>&1; then
+  echo "warning: no keychain certificate \"$SIGN_IDENTITY\"; signing ad-hoc" >&2
+  SIGN_IDENTITY="-"
+fi
+echo "==> Re-signing $APP with identity $SIGN_IDENTITY"
+codesign --force --deep --timestamp=none --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 
 echo "==> Smoke-testing packaged app"
@@ -129,7 +142,8 @@ if [[ "$DRY_RUN" == 1 ]]; then
   exit 0
 fi
 
-NOTES="Unsigned personal build of Paseo from branch \`$BRANCH\` at $COMMIT.
+NOTES="Personal build of Paseo from branch \`$BRANCH\` at $COMMIT, without a
+Developer ID signature.
 
 macOS blocks the first launch of unsigned apps: right-click Paseo.app and
 choose Open, or run \`xattr -dr com.apple.quarantine /Applications/Paseo.app\`.
