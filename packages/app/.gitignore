@@ -39,6 +39,8 @@ yarn-error.*
 
 # vitest browser failure screenshots
 .vitest-screenshots/
+# PATCH(vitest-attachments): and the attachments they write
+.vitest-attachments/
 
 app-example
 
