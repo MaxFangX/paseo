@@ -15,6 +15,7 @@ import stripAnsi from "strip-ansi";
 import { createImportDescriptorScheduler } from "./import-descriptor-scheduler.js";
 import { bypassApprovesAsk } from "./bypass-auto-deny-gate.js"; // PATCH(bypass-auto-deny)
 import { DeferredSteers } from "./deferred-steers.js"; // PATCH(steer-delivery)
+import { readBoundedClaudeCodeVersion } from "./version-read.js"; // PATCH(claude-version-read)
 import {
   type AgentDefinition,
   type CanUseTool,
@@ -1940,7 +1941,7 @@ export class ClaudeAgentClient implements AgentClient {
     this.resolveBinary = options.resolveBinary ?? (() => resolveClaudeBinary(this.runtimeSettings));
     this.resolveVersion =
       options.resolveVersion ??
-      ((signal) => resolveClaudeCodeVersion(this.runtimeSettings, signal));
+      ((signal) => readBoundedClaudeCodeVersion(this.runtimeSettings, signal)); // PATCH(claude-version-read)
     this.resolveLaunchVersion = options.resolveVersion
       ? () => this.resolveVersion()
       : async (launch) => parseReportedClaudeVersion(await probeClaudeLaunchVersion(launch));
