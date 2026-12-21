@@ -1,3 +1,5 @@
+import { createLatestTurnDefaults } from "./latest-turn-defaults"; // PATCH(expand-latest-reasoning)
+
 type Listener = () => void;
 
 /** Which tool call groups are open. A new value is published only when a group is toggled. */
@@ -19,6 +21,7 @@ export function createToolCallExpansion() {
   const groups = new Set<string>();
   const groupListeners = new Set<Listener>();
   let expandedGroups = createExpandedGroups();
+  const latestTurn = createLatestTurnDefaults(callListeners); // PATCH(expand-latest-reasoning)
 
   function createExpandedGroups(): ExpandedToolCallGroups {
     return { has: (groupId) => groups.has(groupId) };
@@ -31,7 +34,7 @@ export function createToolCallExpansion() {
 
   return {
     isCallExpanded: (callId: string, defaultExpanded: boolean) =>
-      calls.get(callId) ?? defaultExpanded,
+      calls.get(callId) ?? latestTurn.opensByDefault(callId, defaultExpanded), // PATCH(expand-latest-reasoning)
     /** Whether the reader has any of these calls, or the groups they head, open. */
     hasOpenDisclosure: (callIds: Iterable<string>) => {
       for (const callId of callIds) {
@@ -56,6 +59,7 @@ export function createToolCallExpansion() {
       if (input.standalone) writeGroup(input.callId, input.expanded);
       for (const listener of callListeners.get(input.callId) ?? []) listener();
     },
+    setLatestTurn: latestTurn.setLatestTurn, // PATCH(expand-latest-reasoning)
     getExpandedGroups: () => expandedGroups,
     subscribeGroups(listener: Listener) {
       groupListeners.add(listener);

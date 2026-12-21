@@ -38,6 +38,12 @@ import {
   type ThemePreference,
 } from "@/styles/theme";
 import { z } from "zod";
+// PATCH(expand-latest-reasoning)
+import {
+  resolveStoredReasoningExpansion,
+  StoredReasoningExpansionSchema,
+  type ReasoningExpansion,
+} from "./reasoning-expansion";
 import { APP_SETTINGS_KEY, LEGACY_SETTINGS_KEY } from "./keys";
 import { migrateAppSettings } from "./migrations";
 
@@ -123,6 +129,7 @@ export interface AppSettings {
   /** How usage reads and which windows the sidebar summary shows. */
   usage: UsagePreferences;
   autoExpandReasoning: boolean;
+  reasoningExpansion: ReasoningExpansion; // PATCH(expand-latest-reasoning)
   chatDisplay: ChatDisplay;
   chatOutlineEnabled: boolean;
   vimKeybindings: boolean;
@@ -183,6 +190,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   sidebarFooterItems: [],
   usage: DEFAULT_USAGE_PREFERENCES,
   autoExpandReasoning: false,
+  reasoningExpansion: "never", // PATCH(expand-latest-reasoning)
   chatDisplay: "collapseTurns",
   chatOutlineEnabled: true,
   vimKeybindings: false,
@@ -287,6 +295,7 @@ const StoredAppSettingsSchema = z
     sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
     usage: UsagePreferencesSchema,
     autoExpandReasoning: z.boolean().catch(false),
+    reasoningExpansion: StoredReasoningExpansionSchema, // PATCH(expand-latest-reasoning)
     chatDisplay: z.enum(["full", "collapseToolCalls", "collapseTurns"]).optional().catch("full"),
     // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
     toolCallDetailLevel: z
@@ -369,6 +378,7 @@ const StoredAppSettingsSchema = z
           (stored.sidebarRowItems.scripts === false ? false : DEFAULT_SIDEBAR_ROW_ITEMS.services),
       },
       chatDisplay,
+      ...resolveStoredReasoningExpansion(stored), // PATCH(expand-latest-reasoning)
       needsWrite,
     };
   })

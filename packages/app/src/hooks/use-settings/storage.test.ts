@@ -1374,3 +1374,47 @@ describe("notification preferences storage", () => {
     });
   });
 });
+
+// PATCH(expand-latest-reasoning)
+describe("reasoning expansion storage", () => {
+  async function load(stored: Record<string, unknown>) {
+    const deps = makeDeps({
+      storage: createInMemoryKeyValueStorage({ [APP_SETTINGS_KEY]: JSON.stringify(stored) }),
+    });
+    const { reasoningExpansion, autoExpandReasoning } = await loadAppSettingsFromStorage(deps);
+    return { reasoningExpansion, autoExpandReasoning };
+  }
+
+  it("defaults to never", async () => {
+    expect(await load({})).toEqual({ reasoningExpansion: "never", autoExpandReasoning: false });
+  });
+
+  it("maps upstream's boolean on to always and off to never", async () => {
+    expect(await load({ autoExpandReasoning: true })).toEqual({
+      reasoningExpansion: "always",
+      autoExpandReasoning: true,
+    });
+    expect(await load({ autoExpandReasoning: false })).toEqual({
+      reasoningExpansion: "never",
+      autoExpandReasoning: false,
+    });
+  });
+
+  it("keeps a stored choice over a boolean that disagrees", async () => {
+    expect(await load({ reasoningExpansion: "latestTurn", autoExpandReasoning: false })).toEqual({
+      reasoningExpansion: "latestTurn",
+      autoExpandReasoning: true,
+    });
+    expect(await load({ reasoningExpansion: "never", autoExpandReasoning: true })).toEqual({
+      reasoningExpansion: "never",
+      autoExpandReasoning: false,
+    });
+  });
+
+  it("falls back to the boolean when the stored choice is unknown", async () => {
+    expect(await load({ reasoningExpansion: "sometimes", autoExpandReasoning: true })).toEqual({
+      reasoningExpansion: "always",
+      autoExpandReasoning: true,
+    });
+  });
+});

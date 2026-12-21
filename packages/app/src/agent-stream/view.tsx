@@ -104,6 +104,7 @@ import {
   type TurnContentStrategy,
 } from "./turn-footer";
 import { resolveBottomOverlayTailInset } from "./bottom-overlay-inset";
+import { useLatestTurnReasoning } from "./latest-turn-reasoning"; // PATCH(expand-latest-reasoning)
 import { layoutStream, type StreamLayoutItem } from "./layout";
 import {
   type BottomAnchorLocalRequest,
@@ -448,6 +449,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
   ) {
     const { t } = useTranslation();
     const autoExpandReasoning = useSettings((settings) => settings.autoExpandReasoning);
+    const reasoningExpansion = useSettings((settings) => settings.reasoningExpansion); // PATCH(expand-latest-reasoning)
     const chatDisplay = useSettings((settings) => settings.chatDisplay);
     const contentMaxWidth = useSettings(resolveContentMaxWidth);
     const viewportRef = useRef<StreamViewportHandle | null>(null);
@@ -639,6 +641,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       ],
     );
     turnCollapse.syncLiveTurn(presentation.turns.liveTurn);
+    // PATCH(expand-latest-reasoning)
+    useLatestTurnReasoning({
+      expansion: toolCallExpansion,
+      reasoningExpansion,
+      tail: effectiveStreamItems,
+      head: effectiveStreamHead ?? EMPTY_STREAM_HEAD,
+    });
     const {
       start: historyWindowStart,
       hasLocalHistory,
