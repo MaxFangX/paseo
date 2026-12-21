@@ -414,18 +414,41 @@ test("later turns notify without a new prompt until the child closes", async () 
   state.delivery.acknowledgments[0]!.resolve("steered");
   await expect.poll(async () => (await state.store.list()).length).toBe(0);
 
-  // A turn that a background task started reports like the prompted one.
+  // PATCH(quiet-finish): a turn that a background task started is reported only when it ends the
+  // work with a DONE: line, errors, or is stopped; one that just finishes is not.
   await until(() => state.observation.waits.length === 2);
   state.observation.waits[1]!.result.resolve(outcome("idle"));
+  await until(() => state.observation.waits.length === 3);
+  expect(state.delivery.prompts).toHaveLength(1);
+  state.observation.waits[2]!.result.resolve({
+    ...outcome("idle"),
+    lastMessage: "Build passed.\n\nDONE: 3 commits landed",
+  });
   await until(() => state.delivery.prompts.length === 2);
   expect(state.delivery.prompts[1]).toContain("finished.");
+  expect(state.delivery.prompts[1]).toContain("DONE: 3 commits landed");
   state.delivery.acknowledgments[1]!.resolve("steered");
 
   // Closing a child after its reported finish ends the watch silently.
-  await until(() => state.observation.waits.length === 3);
-  state.observation.waits[2]!.result.resolve(outcome());
-  await until(() => state.observation.waits[2]!.signal.aborted);
+  await until(() => state.observation.waits.length === 4);
+  state.observation.waits[3]!.result.resolve(outcome());
+  await until(() => state.observation.waits[3]!.signal.aborted);
   expect(state.delivery.prompts).toHaveLength(2);
+});
+
+// PATCH(quiet-finish)
+test("a woken turn that errors is reported without a DONE: line", async () => {
+  const state = await scenario();
+  await state.service.register(intent);
+  await until(() => state.observation.waits.length === 1);
+  state.observation.waits[0]!.result.resolve(outcome("idle"));
+  await until(() => state.delivery.prompts.length === 1);
+  state.delivery.acknowledgments[0]!.resolve("steered");
+
+  await until(() => state.observation.waits.length === 2);
+  state.observation.waits[1]!.result.resolve(outcome("error"));
+  await until(() => state.delivery.prompts.length === 2);
+  expect(state.delivery.prompts[1]).toContain("errored.");
 });
 
 // PATCH(repeat-finish)

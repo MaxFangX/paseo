@@ -11,6 +11,7 @@ import {
   finishNotificationEvents,
   type FinishNotificationReason,
 } from "./internal/notification.js";
+import { hasDoneLine } from "./internal/quiet-finish.js"; // PATCH(quiet-finish)
 export { createJsonFinishSubscriptionStore } from "./internal/json-store.js";
 
 export interface FinishSubscription {
@@ -180,12 +181,20 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
     );
     return parent?.agentId === record.callerAgentId && parent.serverId === deps.serverId;
   }
+  // PATCH(quiet-finish): once the turn that answers the prompt is reported, a turn the child starts
+  // on its own, such as one its background task wakes, tells the parent only when it errored, was
+  // stopped, needs permission, or ends its work with a `DONE:` line. Each notice is a parent turn.
+  function quiet(result: FinishObservationResult): boolean {
+    return reasonFor(result) === "finished" && !hasDoneLine(result.lastMessage);
+  }
   async function deliver(
     record: FinishSubscription,
     result: FinishObservationResult,
     permissions: Set<string>,
     signal: AbortSignal,
+    answered = false, // PATCH(quiet-finish)
   ): Promise<boolean> {
+    if (answered && quiet(result)) return true; // PATCH(quiet-finish): handled by saying nothing
     const requests = result.final?.pendingPermissions ?? [];
     const reason = reasonFor(result);
     for (const id of permissions)
@@ -241,6 +250,7 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
     let pending: FinishObservationResult | undefined;
     let acknowledged = false;
     let later = false; // PATCH(repeat-finish)
+    let answered = false; // PATCH(quiet-finish): the prompted turn's outcome was delivered
     let remoteFailures = 0;
     let retries = 0;
     let warned = false;
@@ -299,7 +309,8 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
             stop(watch, group);
             return;
           }
-          if (!acknowledged) acknowledged = await deliver(record, pending, permissions, signal);
+          if (!acknowledged)
+            acknowledged = await deliver(record, pending, permissions, signal, answered); // PATCH(quiet-finish)
           if (acknowledged && !repeats(record, pending)) {
             // A removal failure retries only the commit, never the already accepted callback.
             await remove(watch);
@@ -310,6 +321,7 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
           if (acknowledged) {
             await remove(watch);
             acknowledged = false;
+            answered = true; // PATCH(quiet-finish)
           }
           pending = undefined;
           retries = 0;

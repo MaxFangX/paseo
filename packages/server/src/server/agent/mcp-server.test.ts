@@ -4446,11 +4446,16 @@ describe("send_agent_prompt MCP tool", () => {
 
       childSession.finishTurn("Build started; waiting");
       await vi.waitFor(() => expect(finishNotifications()).toHaveLength(1));
+      // PATCH(quiet-finish): a woken turn without a DONE: line is not reported.
       childSession.startAutonomousTurn();
       await vi.waitFor(() => expect(agentManager.getAgent(childId)?.lifecycle).toBe("running"));
-      childSession.finishTurn("Build passed");
+      childSession.finishTurn("Build still running; waiting");
+      await vi.waitFor(() => expect(agentManager.getAgent(childId)?.lifecycle).toBe("idle"));
+      childSession.startAutonomousTurn();
+      await vi.waitFor(() => expect(agentManager.getAgent(childId)?.lifecycle).toBe("running"));
+      childSession.finishTurn("Build passed\n\nDONE: build green");
       await vi.waitFor(() => expect(finishNotifications()).toHaveLength(2));
-      expect(finishNotifications()[1]).toContain("Build passed");
+      expect(finishNotifications()[1]).toContain("DONE: build green");
 
       await agentManager.closeAgent(childId);
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -4566,12 +4571,12 @@ describe("send_agent_prompt MCP tool", () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(finishNotifications()).toHaveLength(1);
 
-      // The child's own turns are still reported.
+      // The child's own turns are still reported (PATCH(quiet-finish): when they end with DONE:).
       childSession.startAutonomousTurn();
       await vi.waitFor(() => expect(agentManager.getAgent(childId)?.lifecycle).toBe("running"));
-      childSession.finishTurn("Build passed");
+      childSession.finishTurn("Build passed\n\nDONE: build green");
       await vi.waitFor(() => expect(finishNotifications()).toHaveLength(2));
-      expect(finishNotifications()[1]).toContain("Build passed");
+      expect(finishNotifications()[1]).toContain("DONE: build green");
     } finally {
       await removeAgentStateDir(agentManager, storage, workdir);
     }
