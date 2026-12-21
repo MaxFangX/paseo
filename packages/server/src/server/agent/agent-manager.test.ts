@@ -55,6 +55,8 @@ import {
 } from "./agent-messages/index.js";
 import { AgentTurnBusyError, sendPreparedPromptToAgent, startAgentRun } from "./agent-prompt.js";
 import { buildAgentSteerOnlyResponse } from "./steer-only.js"; // PATCH(steer-only)
+import { sendPromptToAgent as sendDirectPrompt } from "./agent-prompt.js"; // PATCH(steer-requeue)
+import { createTestAgentMessages } from "../test-utils/agent-messages.js"; // PATCH(steer-requeue)
 import { StaleProviderSessionError } from "./stale-provider-session-error.js";
 import {
   ensureAgentLoaded,
@@ -21456,4 +21458,167 @@ test("steer-or-start leaves an archived agent archived", async () => {
 
   expect(session.startCount).toBe(0);
   expect((await fixture.storage.get(fixture.agentId))?.archivedAt).toEqual(expect.any(String));
+});
+
+// PATCH(steer-delivery): a session that, like Claude, reads a steer only at its next step.
+class DeferredEchoSteeringSession extends SteeringTestSession {
+  readonly defersSteerEcho = true;
+  /** Accepted steers it has not read, by client message ID, in the order they came. */
+  readonly unread: string[] = [];
+
+  override async steerActiveTurn(
+    _prompt: AgentPromptInput,
+    options: import("./agent-sdk-types.js").SteerActiveTurnOptions,
+  ): Promise<import("./agent-sdk-types.js").SteerResult> {
+    this.steerCount += 1;
+    if (options.expectedTurnId !== `active-turn-${this.startCount}`)
+      return { status: "unavailable" };
+    if (options.clientMessageId) this.unread.push(options.clientMessageId);
+    return { status: "accepted" };
+  }
+
+  override async interrupt(): Promise<void> {
+    this.interruptCount += 1;
+    const withdrawn = this.unread.splice(0);
+    this.pushEvent({
+      type: "turn_canceled",
+      provider: this.provider,
+      reason: "Interrupted",
+      turnId: `active-turn-${this.startCount}`,
+      ...(withdrawn.length > 0 ? { withdrawnSteerClientMessageIds: withdrawn } : {}),
+    });
+  }
+
+  /** Reads a steer: its echo is where its row belongs. */
+  read(clientMessageId: string, text: string): void {
+    this.unread.splice(this.unread.indexOf(clientMessageId), 1);
+    this.pushEvent({
+      type: "timeline",
+      provider: this.provider,
+      turnId: `active-turn-${this.startCount}`,
+      item: {
+        type: "user_message",
+        text,
+        clientMessageId,
+        messageId: `provider-${clientMessageId}`,
+      },
+    });
+  }
+}
+
+// PATCH(steer-delivery)
+async function startDeferredEchoAgent() {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-deferred-steer-"));
+  const session = new DeferredEchoSteeringSession({ provider: "codex", cwd: workdir });
+  const client = new (class extends TestAgentClient {
+    override async createSession(): Promise<AgentSession> {
+      return session;
+    }
+  })();
+  const manager = new AgentManager({ clients: { codex: client }, logger });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  onTestFinished(async () => {
+    await manager.closeAgent(agent.id);
+    rmSync(workdir, { recursive: true, force: true });
+  });
+  const stream = manager.streamAgent(agent.id, "start");
+  void (async () => {
+    for await (const _event of stream) {
+    }
+  })();
+  await manager.waitForAgentRunStart(agent.id);
+  const steerRows = async (clientMessageId: string) =>
+    (await manager.getTimeline(agent.id)).filter(
+      (item) => item.type === "user_message" && item.clientMessageId === clientMessageId,
+    );
+  return { workdir, session, manager, agentId: agent.id, steerRows };
+}
+
+// PATCH(steer-delivery)
+test("a deferred-echo steer gets its row when the provider reads it, not when it is accepted", async () => {
+  const { session, manager, agentId, steerRows } = await startDeferredEchoAgent();
+
+  await manager.steerAgentRun(agentId, "later", { clientMessageId: "client-later" });
+  expect(await steerRows("client-later")).toHaveLength(0);
+
+  session.pushEvent({
+    type: "timeline",
+    provider: "codex",
+    item: { type: "assistant_message", text: "work before the read" },
+  });
+  session.read("client-later", "later");
+  await vi.waitFor(async () => expect(await steerRows("client-later")).toHaveLength(1));
+
+  const timeline = await manager.getTimeline(agentId);
+  const workIndex = timeline.findIndex(
+    (item) => item.type === "assistant_message" && item.text === "work before the read",
+  );
+  const steerIndex = timeline.findIndex(
+    (item) => item.type === "user_message" && item.clientMessageId === "client-later",
+  );
+  expect(workIndex).toBeGreaterThanOrEqual(0);
+  expect(steerIndex).toBeGreaterThan(workIndex);
+});
+
+// PATCH(steer-requeue)
+test("a Stop requeues the withdrawn steers the queue owns and lists the rest", async () => {
+  const { session, manager, agentId, steerRows } = await startDeferredEchoAgent();
+  const paseoHome = mkdtempSync(join(tmpdir(), "agent-manager-steer-requeue-"));
+  onTestFinished(() => rmSync(paseoHome, { recursive: true, force: true }));
+  const agentStorage = new AgentStorage(paseoHome, logger);
+  const agentMessages = createTestAgentMessages({ agentManager: manager, agentStorage, logger });
+  onTestFinished(() => agentMessages.close());
+  manager.setWithdrawnSteerHost(agentMessages);
+  const canceled: AgentStreamEvent[] = [];
+  manager.subscribe(
+    (event) => {
+      if (event.type === "agent_stream" && event.event.type === "turn_canceled")
+        canceled.push(event.event);
+    },
+    { replayState: false },
+  );
+
+  // The queue dispatches one steer; two more are sent directly, one asking to be requeued.
+  const queued = await agentMessages.enqueue({
+    recipientId: agentId,
+    messageId: "queued-steer",
+    text: "from the queue",
+    activeTurnBehavior: "steer",
+  });
+  await expect(queued.dispatched).resolves.toBe("steered");
+  const steerDirectly = (messageId: string, requeueIfWithdrawn?: boolean) =>
+    sendDirectPrompt({
+      agentMessages,
+      agentManager: manager,
+      agentStorage,
+      agentId,
+      prompt: messageId,
+      messageId,
+      activeTurnBehavior: "steer",
+      requeueIfWithdrawn,
+      logger,
+    });
+  await expect(steerDirectly("flagged-steer", true)).resolves.toEqual({ disposition: "steered" });
+  await expect(steerDirectly("plain-steer")).resolves.toEqual({ disposition: "steered" });
+  expect(session.unread).toEqual(["queued-steer", "flagged-steer", "plain-steer"]);
+
+  await manager.cancelAgentRun(agentId);
+
+  await vi.waitFor(async () =>
+    expect((await agentMessages.list(agentId)).items.map((item) => item.id)).toEqual([
+      "queued-steer",
+      "flagged-steer",
+    ]),
+  );
+  const queue = await agentMessages.list(agentId);
+  expect(queue.held).toBe(true);
+  expect(queue.items.map((item) => item.text)).toEqual(["from the queue", "flagged-steer"]);
+  expect(canceled).toEqual([
+    expect.objectContaining({ withdrawnSteerClientMessageIds: ["plain-steer"] }),
+  ]);
+  for (const id of ["queued-steer", "flagged-steer", "plain-steer"]) {
+    expect(await steerRows(id)).toEqual([]);
+  }
 });

@@ -497,9 +497,14 @@ export async function configureComposerQueueSend(page: Page): Promise<void> {
 }
 
 export async function configureComposerInterruptSend(page: Page): Promise<void> {
-  await page.addInitScript(() =>
-    localStorage.setItem("@paseo:app-settings", JSON.stringify({ sendBehavior: "interrupt" })),
-  );
+  await page.addInitScript(() => {
+    localStorage.setItem("@paseo:app-settings", JSON.stringify({ sendBehavior: "interrupt" }));
+    // PATCH(steer-delivery): without the marker, the steer-default migration flips this to Steer.
+    localStorage.setItem(
+      "@paseo:settings-migrations",
+      JSON.stringify({ applied: ["steer-default"] }),
+    );
+  });
 }
 
 /** Drive the real tab chooser's commands even when fullscreen covers its pointer surface.

@@ -64,6 +64,7 @@ export interface ComposerSendClient {
     options: {
       messageId: string;
       activeTurnBehavior?: AgentActiveTurnBehavior;
+      requeueIfWithdrawn?: boolean; // PATCH(steer-requeue)
       images?: Array<{ data: string; mimeType: string }>;
       attachments: ReturnType<typeof splitComposerAttachmentsForSubmit>["attachments"];
     },
@@ -325,6 +326,8 @@ export async function dispatchComposerAgentMessage(
     const result = await input.client.sendAgentMessage(input.agentId, input.text, {
       messageId: clientMessageId,
       ...(input.activeTurnBehavior ? { activeTurnBehavior: input.activeTurnBehavior } : {}),
+      // PATCH(steer-requeue): the host puts a composer steer back in its queue if it is withdrawn.
+      ...(input.activeTurnBehavior === "steer" ? { requeueIfWithdrawn: true } : {}),
       ...(imagePayload.images ? { images: imagePayload.images } : {}),
       attachments: [...wirePayload.attachments, ...(imagePayload.attachments ?? [])],
     });

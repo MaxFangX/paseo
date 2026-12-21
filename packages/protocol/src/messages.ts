@@ -982,6 +982,7 @@ export const AgentStreamEventPayloadSchema = z.discriminatedUnion("type", [
     turnId: z.string().optional(),
     reason: z.string(),
     nextTurnPending: z.boolean().optional(),
+    withdrawnSteerClientMessageIds: z.array(z.string()).optional(), // PATCH(steer-delivery)
   }),
   z.object({
     type: z.literal("timeline"),
@@ -1740,6 +1741,11 @@ export const SendAgentMessageRequestSchema = z.object({
   messageId: z.string().optional(), // Client-provided ID for deduplication
   /** Non-agent senders default to interrupt; agent senders default to queue. */
   activeTurnBehavior: AgentActiveTurnBehaviorSchema.optional(),
+  /**
+   * PATCH(steer-requeue): a steer an interrupt withdraws unread goes back to the front of the
+   * agent's queue instead of being listed on turn_canceled.
+   */
+  requeueIfWithdrawn: z.boolean().optional(),
   images: z.array(ImageAttachmentSchema).optional(),
   attachments: AgentAttachmentsSchema,
 });

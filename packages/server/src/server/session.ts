@@ -10663,6 +10663,7 @@ export class Session {
           messageId: msg.messageId,
           fingerprint,
           activeTurnBehavior: requested === "steer" ? "steer" : "interrupt",
+          requeueIfWithdrawn: msg.requeueIfWithdrawn, // PATCH(steer-requeue)
           sessionMode: msg.sessionMode,
           clearPendingPermissions: true,
           beforeDispatch,

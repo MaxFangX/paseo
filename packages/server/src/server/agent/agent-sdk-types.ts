@@ -475,6 +475,8 @@ export type AgentStreamEvent =
       metrics?: AgentMetric[];
       /** True when a claimed replacement or ready queued follow-up is starting next. */
       nextTurnPending?: boolean;
+      /** PATCH(steer-delivery): steers an interrupt withdrew unread; the manager settles them. */
+      withdrawnSteerClientMessageIds?: string[];
     }
   | { type: "usage_updated"; provider: AgentProvider; usage: AgentUsage; turnId?: string }
   /** Full replacement of the metrics shown for the session. An empty list clears them. */
@@ -513,6 +515,8 @@ export type AgentStreamEvent =
       reason: string;
       turnId?: string;
       nextTurnPending?: boolean;
+      /** PATCH(steer-delivery): client IDs of steers the provider never read. */
+      withdrawnSteerClientMessageIds?: string[];
     }
   | {
       type: "timeline";
@@ -885,6 +889,11 @@ export interface AgentSession {
   /** Returns an ID unique across the agent lifetime, including resumed sessions and daemon restarts. */
   startTurn(prompt: AgentPromptInput, options?: AgentRunOptions): Promise<{ turnId: string }>;
   steerActiveTurn?(prompt: AgentPromptInput, options: SteerActiveTurnOptions): Promise<SteerResult>;
+  /**
+   * PATCH(steer-delivery): the session echoes an accepted steer once it reads it, and the manager
+   * records the steer's row from that echo instead of on acceptance.
+   */
+  readonly defersSteerEcho?: boolean;
   subscribe(callback: (event: AgentStreamEvent) => void): () => void;
   streamHistory(): AsyncGenerator<AgentStreamEvent>;
   getRuntimeInfo(): Promise<AgentRuntimeInfo>;

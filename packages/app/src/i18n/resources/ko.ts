@@ -193,6 +193,8 @@ export const ko: TranslationResources = {
     },
     queue: {
       title: "대기 중인 메시지",
+      pendingSteerStatus: "아직 읽지 않음", // PATCH(steer-delivery)
+      pendingSteerLabel: "에이전트가 아직 읽지 않은 지시: {{text}}", // PATCH(steer-delivery)
       edit: "대기 중인 메시지 편집",
       sendNow: "대기 중인 메시지 지금 보내기",
       cancel: "대기 중인 메시지 취소",

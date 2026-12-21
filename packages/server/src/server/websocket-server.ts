@@ -1042,6 +1042,7 @@ export class VoiceAssistantWebSocketServer {
       hasReadyFollowUp: (agentId) => this.agentMessages.hasReadyFollowUp(agentId),
       onForegroundTurnFinalized: (agentId) => this.agentMessages.notifyTurnEnded(agentId),
     });
+    agentManager.setWithdrawnSteerHost(this.agentMessages); // PATCH(steer-requeue)
     this.agentQueue = createAgentQueueBackend({
       agentMessages: this.agentMessages,
       onError: (err, { agentId }) =>

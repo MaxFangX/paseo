@@ -194,6 +194,8 @@ export const es: TranslationResources = {
     },
     queue: {
       title: "Mensajes en cola",
+      pendingSteerStatus: "Aún no leído", // PATCH(steer-delivery)
+      pendingSteerLabel: "Indicación que el agente aún no ha leído: {{text}}", // PATCH(steer-delivery)
       edit: "Editar mensaje en cola",
       sendNow: "Enviar ahora el mensaje en cola",
       cancel: "Cancelar mensaje en cola",

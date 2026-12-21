@@ -391,6 +391,8 @@ export interface SendDirectPromptParams extends SendPromptToAgentParams {
   fingerprint?: string;
   /** Resumes a turn the daemon's restart cut off, so queued messages stay behind it. */
   resumesTurn?: boolean;
+  /** PATCH(steer-requeue): a steer an interrupt withdraws unread goes back to the queue. */
+  requeueIfWithdrawn?: boolean;
 }
 
 export type SendDirectPromptResult = DirectSendResult<PromptDispatchResult>;
@@ -510,6 +512,7 @@ export async function sendPromptToAgent(
     resolveAttachments,
     fingerprint,
     resumesTurn,
+    requeueIfWithdrawn, // PATCH(steer-requeue)
     ...send
   } = params;
   return agentMessages.sendDirect(
@@ -529,6 +532,7 @@ export async function sendPromptToAgent(
       unarchive: params.unarchive,
       onDispatch: params.onDispatch,
       resumesTurn,
+      requeueIfWithdrawn, // PATCH(steer-requeue)
     },
     (joined) =>
       sendPreparedPromptToAgent({

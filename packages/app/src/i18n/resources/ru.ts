@@ -194,6 +194,8 @@ export const ru: TranslationResources = {
     },
     queue: {
       title: "Сообщения в очереди",
+      pendingSteerStatus: "Ещё не прочитано", // PATCH(steer-delivery)
+      pendingSteerLabel: "Указание, которое агент ещё не прочитал: {{text}}", // PATCH(steer-delivery)
       edit: "Изменить сообщение в очереди",
       sendNow: "Отправить сообщение из очереди сейчас",
       cancel: "Отменить сообщение в очереди",

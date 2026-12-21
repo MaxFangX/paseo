@@ -195,6 +195,8 @@ export const fr: TranslationResources = {
     },
     queue: {
       title: "Messages en attente",
+      pendingSteerStatus: "Pas encore lu", // PATCH(steer-delivery)
+      pendingSteerLabel: "Réorientation que l’agent n’a pas encore lue : {{text}}", // PATCH(steer-delivery)
       edit: "Modifier le message en attente",
       sendNow: "Envoyer maintenant le message en attente",
       cancel: "Annuler le message en attente",

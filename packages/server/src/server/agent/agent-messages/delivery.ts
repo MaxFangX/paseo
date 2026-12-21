@@ -21,6 +21,14 @@ import { resolveAgentPrompt, type ResolvedAgentPrompt } from "../prompt-attachme
 import { envelopeMessage, prepareAgentMessage, type AgentPromptSource } from "./envelope.js";
 import { describeAgentMessage, type AgentMessageBehavior } from "./guidance.js";
 import { findSubmitted } from "./internal/submitted.js";
+// PATCH(steer-requeue)
+import {
+  createSteerRequeue,
+  requeuedCopy,
+  type ReadRequeued,
+  type RequeuedMessage,
+} from "./internal/steer-requeue.js";
+import type { WithdrawnSteerHost } from "../steer-delivery.js"; // PATCH(steer-requeue)
 import type {
   AgentMessageQueueStore,
   EnqueueStoreInput,
@@ -159,6 +167,8 @@ interface DirectPrompt {
   onDispatch?: (disposition: PromptDispatchDisposition) => void;
   /** It continues the turn the queue is waiting on, so it takes nothing queued with it. */
   resumesTurn?: boolean;
+  /** PATCH(steer-requeue): a steer an interrupt withdraws unread goes back to the queue. */
+  requeueIfWithdrawn?: boolean;
 }
 /** The provider prompt a direct prompt became. Unchanged when nothing was queued. */
 interface JoinedPrompt {
@@ -225,7 +235,8 @@ export class AgentMessageWithdrawnError extends DOMException {
   }
 }
 
-export interface AgentMessageDelivery {
+// PATCH(steer-requeue): it requeues withdrawn steers; see internal/steer-requeue.ts.
+export interface AgentMessageDelivery extends WithdrawnSteerHost {
   /**
    * Restore the queues saved before the daemon stopped. Call before finish subscriptions,
    * change request watches and clients can ask about a recipient.
@@ -515,6 +526,7 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
   const withdrawnListeners = new Set<Parameters<AgentMessageDelivery["onWithdrawn"]>[0]>();
   let closed = false;
   let closing: Promise<void> | undefined;
+  const steerRequeue = createSteerRequeue(requeueFront); // PATCH(steer-requeue)
 
   const isRunning = (recipientId: string): boolean =>
     Boolean(dependencies.isRunning?.(recipientId));
@@ -862,7 +874,17 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       const request = requestFor(recipientId, dispatching, stopped, options);
       try {
         for (const message of messages) message.beforeDispatch?.();
-        const disposition = await dependencies.dispatch(request);
+        // PATCH(steer-requeue): a batch steered into the turn is the queue's until it is read.
+        const disposition = await steerRequeue.dispatch({
+          recipientId,
+          clientMessageId:
+            request.activeTurnBehavior === "steer" && !request.idleOnly
+              ? request.messageIds[0]
+              : undefined,
+          read: () => messages.map(requeuedCopy),
+          send: () => dependencies.dispatch(request),
+          disposition: (sent) => sent,
+        });
         await complete(recipientId, messages, disposition);
         options.onDispatched?.(idsOf(messages));
         return;
@@ -1436,6 +1458,56 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     );
   }
 
+  // PATCH(steer-requeue): what a withdrawn direct steer goes back to the queue as.
+  async function directSteerMessages(
+    direct: DirectPrompt,
+    id: string | undefined,
+  ): Promise<RequeuedMessage[]> {
+    if (!id) return [];
+    const { text, attachments } = directQueueContent(direct);
+    return [
+      {
+        recipientId: direct.recipientId,
+        id,
+        enqueuedAt: new Date().toISOString(),
+        text,
+        attachments: direct.resolveAttachments ? await direct.resolveAttachments() : attachments,
+        source: direct.source ?? null,
+        sessionMode: direct.sessionMode,
+        unarchive: direct.unarchive !== false,
+        clearPendingPermissions: direct.clearPendingPermissions === true,
+        fingerprint: direct.fingerprint,
+      },
+    ];
+  }
+
+  // PATCH(steer-requeue): withdrawn steers go back to the front of the queue, in their order. After
+  // a Stop they wait with the rest of the queue for the next prompt.
+  function requeueFront(recipientId: string, steers: readonly ReadRequeued[], held: boolean): void {
+    run(recipientId, async () => {
+      const messages: RequeuedMessage[] = [];
+      for (const read of steers) messages.push(...(await read()));
+      if (closed || messages.length === 0) return;
+      const inbox = inboxes.get(recipientId) ?? emptyInbox();
+      inboxes.set(recipientId, inbox);
+      const items = messages.map((message) =>
+        createAdmitted(
+          message,
+          { urgency: null, held },
+          receiptFor(recipientId, "queue", message.source),
+        ),
+      );
+      inbox.messages.unshift(...items);
+      if (held) inbox.phase = "held";
+      // One at a time, so each is saved ahead of the queue and after the one before it.
+      for (const item of items) {
+        item.saved = save(item);
+        await item.saved.catch((error) => report(error, recipientId, [item.id]));
+      }
+      if (!held) attempt(recipientId);
+    });
+  }
+
   return {
     async start({ waitForResume } = {}) {
       const queues = new Map<string, PersistedQueuedMessage[]>();
@@ -1480,6 +1552,8 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     enqueue(message) {
       return enqueueMessage(message);
     },
+    requeueWithdrawnSteers: steerRequeue.requeue, // PATCH(steer-requeue)
+    forgetSteer: steerRequeue.forget, // PATCH(steer-requeue)
     async sendDirect<Result extends PromptDispatchResult>(
       direct: DirectPrompt,
       send: (joined: JoinedPrompt) => Promise<Result>,
@@ -1531,7 +1605,18 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
               resolve({ disposition: "queued", receipt });
               return;
             }
-            result = await send(prepareDirectPrompt(direct));
+            // PATCH(steer-requeue): a flagged steer is the queue's until it is read.
+            const joined = prepareDirectPrompt(direct);
+            result = await steerRequeue.dispatch({
+              recipientId,
+              clientMessageId:
+                direct.requeueIfWithdrawn && direct.activeTurnBehavior === "steer"
+                  ? joined.messageId
+                  : undefined,
+              read: () => directSteerMessages(direct, joined.messageId),
+              send: () => send(joined),
+              disposition: (sent) => sent.disposition,
+            });
           } catch (error) {
             reject(error);
             return;

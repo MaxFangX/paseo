@@ -194,6 +194,8 @@ export const ptBR: TranslationResources = {
     },
     queue: {
       title: "Mensagens na fila",
+      pendingSteerStatus: "Ainda não lida", // PATCH(steer-delivery)
+      pendingSteerLabel: "Orientação que o agente ainda não leu: {{text}}", // PATCH(steer-delivery)
       edit: "Editar mensagem na fila",
       sendNow: "Enviar agora a mensagem na fila",
       cancel: "Cancelar mensagem na fila",

@@ -174,6 +174,7 @@ import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
 import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
+import { DeferredSteerRows, type WithdrawnSteerHost } from "./steer-delivery.js"; // PATCH(steer-delivery)
 import {
   moveReloadedSession,
   refuseRunningMove,
@@ -1407,6 +1408,7 @@ export class AgentManager {
     string,
     { displayText: string; providerPromptText: string }
   >();
+  private readonly deferredSteerRows = new DeferredSteerRows(); // PATCH(steer-delivery)
   private readonly agentStreamCoalescer: AgentStreamCoalescer;
   private mcpBaseUrl: string | null;
   private readonly mcpTokenRegistry: AgentMcpTokenRegistry;
@@ -1930,6 +1932,11 @@ export class AgentManager {
     } | null,
   ): void {
     this.queuedFollowUpHook = hook;
+  }
+
+  /** PATCH(steer-delivery): the host that requeues withdrawn steers; see steer-delivery.ts. */
+  setWithdrawnSteerHost(host: WithdrawnSteerHost | null): void {
+    this.deferredSteerRows.setHost(host);
   }
 
   /** Releases a queued follow-up turn claim when no ready follow-up remains and emits idle state. */
@@ -6068,6 +6075,20 @@ export class AgentManager {
     if (!clientMessageId) {
       return;
     }
+    // PATCH(steer-delivery): a session that echoes a steer once it reads it records the row then.
+    const recordOnRead = (turnId: string | undefined) =>
+      this.recordAcceptedSteer(
+        agent,
+        prompt,
+        clientMessageId,
+        turnId ?? expectedTurnId,
+        providerMessageId,
+        uploadedImages,
+        uploadedImagesByMessageId,
+      );
+    if (this.deferredSteerRows.defer(agent.id, agent.session, clientMessageId, recordOnRead)) {
+      return;
+    }
     await this.recordSubmittedPrompt(agent, prompt, clientMessageId, "accepted", {
       messageId: clientMessageId,
       turnId: expectedTurnId,
@@ -7469,6 +7490,7 @@ export class AgentManager {
     // The flushed output belongs before the closed state.
     await this.timeline.settled({ agentId: agent.id });
     this.agents.delete(agent.id);
+    this.deferredSteerRows.forgetAgent(agent.id); // PATCH(steer-delivery)
     this.previousStatuses.delete(agent.id);
     if (agent.unsubscribeSession) {
       agent.unsubscribeSession();
@@ -7900,6 +7922,12 @@ export class AgentManager {
     options?: HandleStreamEventOptions,
   ): Promise<boolean> {
     event = limitAgentStreamEventContent(event);
+    // PATCH(steer-delivery): after a Stop, requeued steers wait with the rest of the queue.
+    if (!options?.fromHistory) {
+      event = this.deferredSteerRows.settleWithdrawn(agent.id, event, {
+        held: agent.pendingTurnClaim !== "replacement",
+      });
+    }
     const identified = attachManagedTurnIdentity(agent, event, options?.fromHistory === true);
     event = identified.event;
     const eventTurnId = identified.turnId;
@@ -8240,6 +8268,10 @@ export class AgentManager {
 
     flags.shouldDispatchEvent = false;
     flags.shouldNotifyWaiters = false;
+    // PATCH(steer-delivery): a held steer row is recorded where the session read the steer.
+    if (!options?.fromHistory && (await this.deferredSteerRows.recordRead(agent.id, event))) {
+      return;
+    }
     for (const item of projectAgentMessages(event.item)) {
       if (
         item.type === "user_message" &&

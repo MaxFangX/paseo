@@ -515,6 +515,8 @@ export type AgentStreamEvent =
       reason: string;
       turnId?: string;
       nextTurnPending?: boolean;
+      /** PATCH(steer-delivery): client IDs of withdrawn steers the host did not requeue. */
+      withdrawnSteerClientMessageIds?: string[];
     }
   | {
       type: "timeline";

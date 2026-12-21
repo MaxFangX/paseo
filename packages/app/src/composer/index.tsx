@@ -85,6 +85,8 @@ import {
 import { ContextWindowMeter } from "@/components/context-window-meter";
 import { AgentCacheStateBadge } from "@/components/cache-state-badge"; // PATCH(cache-state)
 import { ColdSendWarning } from "@/composer/cold-send-warning"; // PATCH(cold-send)
+import { createSteerAwareSubmissionWriter } from "@/composer/pending-steers"; // PATCH(steer-delivery)
+import { PendingSteerTrack } from "@/composer/pending-steer-track"; // PATCH(steer-delivery)
 import { useImageAttachmentPicker } from "@/hooks/use-image-attachment-picker";
 import {
   selectAgentOptimisticSteerContext,
@@ -152,7 +154,6 @@ import { resolveActiveSendBehavior } from "./input/state";
 import type { ActionDeclined, ActionInvocation } from "@/actions";
 import { submitAgentInput } from "@/composer/submit";
 import { ComposerRecall } from "@/composer/recall";
-import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import {
   ComposerKeyboardScopeProvider,
   useComposerKeyboardActions,
@@ -1712,7 +1713,8 @@ function ComposerContentImpl({
           attachmentSubmitFormat: resolveComposerAttachmentSubmitFormat({
             supportsForgeAttachments: supportsForgeSearch,
           }),
-          submission: createMessageSubmissionWriter(serverId),
+          // PATCH(steer-delivery): a steer into an open turn waits above the queue until it is read.
+          submission: createSteerAwareSubmissionWriter(serverId),
           currentProvider,
           currentModel,
           stagedProviderSwitch: stagedProviderSwitch?.snapshot,
@@ -2671,6 +2673,10 @@ function ComposerContentImpl({
           onLayout={handleDockLayout}
         >
           <View style={inputAreaContentStyle}>
+            {/* PATCH(steer-delivery) */}
+            {!isFullscreen && hasAgent ? (
+              <PendingSteerTrack serverId={serverId} agentId={agentId} />
+            ) : null}
             {!isFullscreen && hasAgent && supportsQueue ? (
               <ComposerQueueTrack
                 serverId={serverId}

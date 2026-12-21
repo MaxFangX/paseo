@@ -193,6 +193,8 @@ export const ar: TranslationResources = {
     },
     queue: {
       title: "الرسائل المنتظرة",
+      pendingSteerStatus: "لم يُقرأ بعد", // PATCH(steer-delivery)
+      pendingSteerLabel: "توجيه لم يقرأه الوكيل بعد: {{text}}", // PATCH(steer-delivery)
       edit: "تعديل الرسالة في قائمة الانتظار",
       sendNow: "إرسال الرسالة المنتظرة الآن",
       cancel: "إلغاء الرسالة المنتظرة",

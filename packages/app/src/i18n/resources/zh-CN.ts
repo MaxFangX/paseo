@@ -193,6 +193,8 @@ export const zhCN: TranslationResources = {
     },
     queue: {
       title: "排队消息",
+      pendingSteerStatus: "尚未读取", // PATCH(steer-delivery)
+      pendingSteerLabel: "Agent 尚未读取的引导：{{text}}", // PATCH(steer-delivery)
       edit: "编辑排队消息",
       sendNow: "立即发送排队消息",
       cancel: "取消排队消息",

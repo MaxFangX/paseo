@@ -191,6 +191,8 @@ export const en = {
     },
     queue: {
       title: "Queued messages",
+      pendingSteerStatus: "Not read yet", // PATCH(steer-delivery)
+      pendingSteerLabel: "Steer the agent has not read yet: {{text}}", // PATCH(steer-delivery)
       edit: "Edit queued message",
       sendNow: "Send queued message now",
       cancel: "Cancel queued message",

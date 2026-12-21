@@ -739,6 +739,8 @@ export interface SendMessageOptions {
    * interrupt and may also pass steer or queue.
    */
   activeTurnBehavior?: AgentActiveTurnBehavior;
+  /** PATCH(steer-requeue): a steer an interrupt withdraws unread goes back to the host's queue. */
+  requeueIfWithdrawn?: boolean;
   images?: Array<{ data: string; mimeType: string }>;
   attachments?: SendAgentMessageRequest["attachments"];
 }
@@ -5062,6 +5064,7 @@ export class DaemonClientCore {
       sessionMode: options.sessionMode,
       ...(messageId ? { messageId } : {}),
       activeTurnBehavior,
+      ...(options.requeueIfWithdrawn ? { requeueIfWithdrawn: true } : {}), // PATCH(steer-requeue)
       images: options.images,
       attachments: options.attachments,
     });

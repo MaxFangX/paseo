@@ -194,6 +194,8 @@ export const ja: TranslationResources = {
     },
     queue: {
       title: "キュー内のメッセージ",
+      pendingSteerStatus: "未読", // PATCH(steer-delivery)
+      pendingSteerLabel: "エージェントがまだ読んでいない指示: {{text}}", // PATCH(steer-delivery)
       edit: "キュー内のメッセージを編集",
       sendNow: "キュー内のメッセージを今すぐ送信",
       cancel: "キュー内のメッセージを取り消す",
