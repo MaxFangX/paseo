@@ -166,3 +166,11 @@ it("preserves omitted and explicit false workspace background intent", async () 
   expect((await readOptions(["--background"])).background).toBe(true);
   expect((await readOptions(["--no-background"])).background).toBe(false);
 });
+
+// PATCH(heartbeat-ls)
+it("lists heartbeats, the caller's or with --all every agent's", async () => {
+  const heartbeat = (await createCli()).commands.find((command) => command.name() === "heartbeat");
+  const help = heartbeat?.commands.find((command) => command.name() === "ls")?.helpInformation();
+  expect(help).toContain("--all");
+  expect(help).toContain("--json");
+});

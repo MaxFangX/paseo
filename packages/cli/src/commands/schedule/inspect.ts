@@ -22,9 +22,7 @@ export async function runInspectCommand(
     if (payload.error || !payload.schedule) {
       throw new Error(payload.error ?? `Schedule not found: ${id}`);
     }
-    if (payload.schedule.target.type !== "new-agent") {
-      throw new Error(`Schedule not found: ${id}`);
-    }
+    // PATCH(heartbeat-ls): heartbeats (agent targets) are inspectable too.
     const rows = createScheduleInspectRows(payload.schedule);
     return {
       type: "list",

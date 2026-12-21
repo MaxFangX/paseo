@@ -331,6 +331,52 @@ try {
     assert.strictEqual(JSON.parse(deleted.stdout).id, createdJson.id);
     console.log("compatibility agent-target schedules remain deletable\n");
   }
+
+  // PATCH(heartbeat-ls)
+  {
+    console.log("Test 1f: heartbeat ls lists heartbeats, and schedule inspect shows one");
+    const callerId = "00000000-0000-4000-8000-000000000002";
+    const otherId = "00000000-0000-4000-8000-000000000003";
+    const createHeartbeat = async (agentId: string): Promise<string> => {
+      const created = await ctx.paseo(
+        ["heartbeat", "create", "Check in", "--cron", "0 0 1 1 *", "--json"],
+        { env: { PASEO_AGENT_ID: agentId } },
+      );
+      assert.strictEqual(created.exitCode, 0, created.stderr);
+      return JSON.parse(created.stdout).id;
+    };
+    const callerHeartbeat = await createHeartbeat(callerId);
+    const otherHeartbeat = await createHeartbeat(otherId);
+
+    const listIds = async (args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> => {
+      const listed = await ctx.paseo(["heartbeat", "ls", ...args, "--json"], { env });
+      assert.strictEqual(listed.exitCode, 0, listed.stderr);
+      return JSON.parse(listed.stdout)
+        .map((row: { id: string }) => row.id)
+        .sort();
+    };
+    const everyHeartbeat = [callerHeartbeat, otherHeartbeat].sort();
+    assert.deepStrictEqual(await listIds([], { PASEO_AGENT_ID: callerId }), [callerHeartbeat]);
+    assert.deepStrictEqual(await listIds(["--all"], { PASEO_AGENT_ID: callerId }), everyHeartbeat);
+    assert.deepStrictEqual(await listIds([]), everyHeartbeat);
+
+    const inspected = await ctx.paseo(["schedule", "inspect", callerHeartbeat, "--json"]);
+    assert.strictEqual(inspected.exitCode, 0, inspected.stderr);
+    assert.deepStrictEqual(JSON.parse(inspected.stdout).target, {
+      type: "agent",
+      agentId: callerId,
+    });
+    const human = await ctx.paseo(["schedule", "inspect", callerHeartbeat]);
+    assert.strictEqual(human.exitCode, 0, human.stderr);
+    assert.match(human.stdout, /Target\s+agent:0000000/);
+
+    for (const id of everyHeartbeat) {
+      const deleted = await ctx.paseo(["schedule", "delete", id, "--json"]);
+      assert.strictEqual(deleted.exitCode, 0, deleted.stderr);
+    }
+    assert.deepStrictEqual(await listIds([]), []);
+    console.log("heartbeat ls and schedule inspect work for heartbeats\n");
+  }
 } finally {
   await ctx.stop();
   await rm(ctx.paseoHome, { recursive: true, force: true });

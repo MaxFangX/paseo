@@ -10,6 +10,7 @@ import {
   type ScheduleRow,
 } from "../schedule/shared.js";
 import { scheduleSchema } from "../schedule/schema.js";
+import { addHeartbeatLsCommand } from "./ls.js"; // PATCH(heartbeat-ls)
 
 interface HeartbeatOptions extends CommandOptions {
   cron?: string;
@@ -154,6 +155,7 @@ async function runDeleteHeartbeat(
 
 export function createHeartbeatCommand(): Command {
   const heartbeat = new Command("heartbeat").description("Manage this agent's heartbeats");
+  addHeartbeatLsCommand(heartbeat); // PATCH(heartbeat-ls)
   addJsonAndDaemonHostOptions(
     heartbeat
       .command("create")
