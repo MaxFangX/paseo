@@ -4,6 +4,7 @@ import { DEV_METRO_SETUP_TIMEOUT_MS, startMetroServer } from "./global-setup";
 import { startOutdatedDaemon, type OutdatedDaemon } from "./helpers/daemon-update";
 import { startE2EWorker } from "./helpers/e2e-worker";
 import { getE2EDaemonPort } from "./helpers/daemon-port";
+import { approveForkBuiltinPlugins } from "./helpers/fork-builtin-approvals"; // PATCH(e2e-builtin-approvals)
 import { buildCreateAgentPreferences, buildSeededHost } from "./helpers/daemon-registry";
 import {
   createProjectPickerFixture,
@@ -212,6 +213,7 @@ const test = daemonTest.extend<{
           },
         );
       }
+      await approveForkBuiltinPlugins(page); // PATCH(e2e-builtin-approvals)
 
       await provide();
 
