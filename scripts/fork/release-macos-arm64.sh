@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Fork-only (maxfangx): build an unsigned production macOS arm64 desktop app
-# and publish it to GitHub Releases on the fork, along with tarballs of the
-# CLI's npm packages (see pack-cli.sh).
+# Fork-only (maxfangx): build a production macOS arm64 desktop app, signed
+# with a local certificate rather than a Developer ID, and publish it to
+# GitHub Releases on the fork, along with tarballs of the CLI's npm packages
+# (see pack-cli.sh).
 #
 # Usage: scripts/fork/release-macos-arm64.sh [options]
 #   --branch <name>  Branch the release is named after (default: current git branch)
@@ -23,12 +24,23 @@
 # Publishing requires `gh` authed with push access to the target repo
 # (override with PASEO_FORK_RELEASE_REPO) and HEAD pushed to that repo.
 #
-# Why not electron-builder's dmg/zip targets: without a Developer ID cert the
-# bundle must be uniformly ad-hoc re-signed after packing (electron-builder
-# leaves mismatched ad-hoc signatures that SIGABRT at launch on arm64), and
-# electron-builder archives before we can re-sign — while repacking with --pd
-# nests Paseo.app inside itself. So build the bare .app (mac.target=dir),
-# re-sign, then package with hdiutil/ditto.
+# Signing identity: the keychain certificate named by PASEO_FORK_SIGN_IDENTITY
+# (default "Paseo Fork Local", self-signed, in the login keychain), or ad-hoc
+# when it is "-" or not in the keychain. PASEO_FORK_SIGN_KEYCHAIN names a
+# keychain to take it from instead of the search list. macOS ties each privacy
+# answer (Documents, Downloads, ...) to the app's signing identity. An ad-hoc
+# signature is only a hash of the binary, so every release was a new app to
+# it and asked again.
+#
+# Why the script signs the app and builds the dmg/zip itself: with
+# certificate discovery off, electron-builder signs nothing and leaves
+# Electron's stock signatures, which no longer match the bundle it renamed.
+# Its own ad-hoc signing keeps library validation on, which refuses Electron
+# Framework without an Apple Team ID, so the app SIGABRTs at launch.
+# sign-macos-app.mjs signs through upstream's signer instead, with library
+# validation off. And electron-builder archives before we can sign, while
+# repacking with --pd nests Paseo.app inside itself. So build the bare .app
+# (mac.target=dir), sign it, then package with hdiutil/ditto.
 
 set -euo pipefail
 
@@ -83,7 +95,7 @@ if [[ "$SKIP_BUILD" == 0 ]]; then
   npm run build:relay:clean
 
   # Unsigned build: skip cert discovery and notarization, and build only the
-  # bare .app (dir target) since we package dmg/zip ourselves after re-signing.
+  # bare .app (dir target) since we package dmg/zip ourselves after signing.
   CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:desktop -- \
     --publish never --mac --arm64 -c.mac.notarize=false -c.mac.target=dir
 fi
@@ -93,8 +105,15 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
-echo "==> Re-signing $APP with a uniform ad-hoc identity"
-codesign --force --deep --sign - "$APP"
+SIGN_IDENTITY="${PASEO_FORK_SIGN_IDENTITY:-Paseo Fork Local}"
+SIGN_KEYCHAIN="${PASEO_FORK_SIGN_KEYCHAIN:-}"
+if [[ "$SIGN_IDENTITY" != "-" ]] &&
+  ! security find-certificate -c "$SIGN_IDENTITY" ${SIGN_KEYCHAIN:+"$SIGN_KEYCHAIN"} > /dev/null 2>&1; then
+  echo "warning: no keychain certificate \"$SIGN_IDENTITY\"; signing ad-hoc" >&2
+  SIGN_IDENTITY="-"
+fi
+echo "==> Signing $APP with identity $SIGN_IDENTITY"
+node scripts/fork/sign-macos-app.mjs "$APP" "$SIGN_IDENTITY" ${SIGN_KEYCHAIN:+"$SIGN_KEYCHAIN"}
 codesign --verify --deep --strict "$APP"
 
 echo "==> Smoke-testing packaged app"
@@ -129,7 +148,8 @@ if [[ "$DRY_RUN" == 1 ]]; then
   exit 0
 fi
 
-NOTES="Unsigned personal build of Paseo from branch \`$BRANCH\` at $COMMIT.
+NOTES="Personal build of Paseo from branch \`$BRANCH\` at $COMMIT, without a
+Developer ID signature.
 
 macOS blocks the first launch of unsigned apps: right-click Paseo.app and
 choose Open, or run \`xattr -dr com.apple.quarantine /Applications/Paseo.app\`.

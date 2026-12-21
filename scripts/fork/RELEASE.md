@@ -2,8 +2,9 @@
 
 Personal builds of the desktop app, published as GitHub Releases on
 [MaxFangX/paseo](https://github.com/MaxFangX/paseo/releases). macOS arm64
-only for now. Builds are ad-hoc signed (no Developer ID cert), so recipients
-must right-click → Open on first launch; the release notes say so.
+only for now. Builds are signed with a self-signed certificate, or ad-hoc
+when it is missing (see the script header), not with a Developer ID, so
+recipients must right-click → Open on first launch; the release notes say so.
 
 Each release also ships `getpaseo-*.tgz`: the seven npm packages behind the
 `paseo` CLI and daemon (`scripts/fork/pack-cli.sh`), built from the same

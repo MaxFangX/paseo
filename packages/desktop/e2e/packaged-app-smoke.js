@@ -366,6 +366,18 @@ function assertDarwinHardenedRuntimeFlag(bundlePath, label, runSync) {
   }
 }
 
+// PATCH(fork-local-signing): fork releases have no Apple Team ID, so
+// scripts/fork/sign-macos-app.mjs turns library validation off on every bundle.
+const DARWIN_DISABLE_LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation";
+
+function isDarwinSignedWithoutTeamId(appPath, runSync) {
+  const result = runSyncChecked(runSync, "codesign", ["-d", "-v", appPath], {
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  return /^TeamIdentifier=not set$/m.test(`${result.stderr ?? ""}\n${result.stdout ?? ""}`);
+}
+
 function readDarwinSipStatus(runSync) {
   const result = runSync("csrutil", ["status"], {
     encoding: "utf8",
@@ -412,6 +424,15 @@ function assertDarwinBundleEntitlements(appPath, { runSync, log }) {
     },
   ];
 
+  // PATCH(fork-local-signing)
+  if (isDarwinSignedWithoutTeamId(appPath, runSync)) {
+    for (const bundle of expectedBundles) {
+      bundle.expectedKeys = [
+        ...new Set([...bundle.expectedKeys, DARWIN_DISABLE_LIBRARY_VALIDATION]),
+      ].sort();
+    }
+  }
+
   for (const { label, bundlePath, expectedKeys } of expectedBundles) {
     assertDarwinHardenedRuntimeFlag(bundlePath, label, runSync);
     const actualKeys = readDarwinBundleEntitlements(bundlePath, runSync);
@@ -438,6 +459,7 @@ function runSyncChecked(runSync, command, args, options) {
   return result;
 }
 
+// oxlint-disable-next-line complexity -- PATCH(fork-local-signing) adds one early return
 function assertDarwinAdhocAddonLibraryValidation(appPath, { runSync, arch, log, findAddon }) {
   const pluginHelperExecutable = getMacHelperExecutablePath(appPath, " (Plugin)");
   const genericHelperExecutable = getMacHelperExecutablePath(appPath, "");
@@ -489,6 +511,14 @@ function assertDarwinAdhocAddonLibraryValidation(appPath, { runSync, arch, log, 
     log(
       `Packaged desktop smoke: Helper (Plugin) loaded ad-hoc-signed pty.node (exports: ${pluginStdout})`,
     );
+
+    // PATCH(fork-local-signing)
+    if (isDarwinSignedWithoutTeamId(appPath, runSync)) {
+      log(
+        "Packaged desktop smoke: library validation is off for locally signed builds (no Team ID); skipped the generic Helper rejection check",
+      );
+      return;
+    }
 
     const sip = readDarwinSipStatus(runSync);
     const genericLoad = runSyncChecked(
