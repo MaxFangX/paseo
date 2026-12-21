@@ -669,7 +669,8 @@ describe("a child that ends its turn with work pending", () => {
     const state = await scenario();
     await following(state, ["queued messages"]);
     expect(state.delivery.prompts[0]).toContain("It still has queued messages.");
-    state.observation.waits[1]!.result.resolve(outcome("idle", "child", "Still waiting"));
+    // PATCH(quiet-finish): a later turn that leaves work pending is reported with a DONE: line.
+    state.observation.waits[1]!.result.resolve(outcome("idle", "child", "DONE: Still waiting"));
     await until(() => state.delivery.prompts.length === 2);
     expect(state.delivery.prompts[1]).toContain("Still waiting");
     expect(state.delivery.prompts[1]).toContain(STILL_WORKING);
@@ -680,6 +681,31 @@ describe("a child that ends its turn with work pending", () => {
     await until(() => state.delivery.prompts.length === 3);
     expect(state.delivery.prompts[2]).toContain("FINAL");
     expect(state.delivery.prompts[2]).not.toContain(STILL_WORKING);
+  });
+
+  // PATCH(quiet-finish)
+  test("a later turn without a DONE: line that leaves work pending says nothing", async () => {
+    const state = await scenario();
+    await following(state);
+    state.observation.waits[1]!.result.resolve(outcome("idle", "child", "Build still running"));
+    await until(() => state.observation.waits.length === 3);
+    expect(state.delivery.prompts).toHaveLength(1);
+
+    // The child settling is still reported: the first notice promised it.
+    state.observation.work.set("child", []);
+    state.observation.waits[2]!.result.resolve(outcome("idle", "child", "Build passed"));
+    await until(() => state.delivery.prompts.length === 2);
+    expect(state.delivery.prompts[1]).toContain("Build passed");
+    expect(state.delivery.prompts[1]).not.toContain(STILL_WORKING);
+  });
+
+  // PATCH(quiet-finish)
+  test("a later turn that errors is reported without a DONE: line", async () => {
+    const state = await scenario();
+    await following(state);
+    state.observation.waits[1]!.result.resolve(outcome("error"));
+    await until(() => state.delivery.prompts.length === 2);
+    expect(state.delivery.prompts[1]).toContain("errored.");
   });
 
   test("sends the final finish when its work drains while it is idle, without another turn", async () => {
@@ -1819,7 +1845,8 @@ describe("reciprocal finish subscriptions and finish-notice origin tracking", ()
 
       // Once background work settles on both sides, both receive final notices and clear.
       a.session.pendingWakeup = false;
-      a.session.startAutonomousTurn("A bg done");
+      // PATCH(quiet-finish): B's work is still pending, so A's woken turn reports with a DONE: line.
+      a.session.startAutonomousTurn("DONE: A bg done");
       await until(() => daemon.notificationsReceived(b.session) === 2);
 
       b.session.pendingWakeup = false;

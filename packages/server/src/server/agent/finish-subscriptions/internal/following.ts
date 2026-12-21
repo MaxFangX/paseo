@@ -2,6 +2,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import type { FinishSubscription, FinishSubscriptionStore, PendingWork } from "../index.js";
 import type { FinishObservationResult } from "./observation-buffer.js";
 import type { FinishNotificationReason } from "./notification.js";
+import { isQuietWokenTurn } from "./quiet-finish.js"; // PATCH(quiet-finish)
 
 /** The followed child still has pending work when the follow limit passes. */
 export const FOLLOW_LIMIT = Symbol("follow limit");
@@ -123,6 +124,7 @@ export function createFollowing(options: Options) {
       const reported = outcome.reportedToCaller ?? options.reportedToCaller?.() ?? false;
       if (!outcome.workChanged) options.onTurnCompleted?.();
       const pendingWork = options.pendingWork();
+      if (pendingWork.length && isQuietWokenTurn(since, outcome)) return KEEP_WATCHING; // PATCH(quiet-finish)
       if (!pendingWork.length)
         return reported ? { done: true } : { notice: { reason, result: outcome }, done: true };
       const wasFollowing = Boolean(since);
