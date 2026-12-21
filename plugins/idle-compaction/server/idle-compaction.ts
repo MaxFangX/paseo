@@ -39,7 +39,9 @@ export function createIdleCompaction(deps: Dependencies) {
   /**
    * Times the idle period from the provider's last answer, which a turn refused for a usage limit
    * leaves alone, or from now when the daemon does not report it. Past the cache's lifetime there
-   * is nothing left to save: a compaction then re-writes the whole context itself.
+   * is nothing left to save: a compaction then re-writes the whole context itself. That is also
+   * when the daemon closes an idle runtime (idle-runtime-cleanup, 60 minutes after the agent's
+   * last activity), which a compaction sent while it closes would start again.
    */
   async function arm(agentId: string, idleMs: number): Promise<void> {
     const agent = deps.agent(agentId);
@@ -49,7 +51,7 @@ export function createIdleCompaction(deps: Dependencies) {
     const elapsed = Number.isNaN(respondedAt) ? 0 : Date.now() - respondedAt;
     // Another turn end may have armed a timer while this one refreshed.
     cancel(agentId);
-    if (elapsed >= CACHE_TTL_MS) return;
+    if (Math.max(elapsed, idleMs) >= CACHE_TTL_MS) return;
     const timer = setTimeout(
       () => {
         timers.delete(agentId);

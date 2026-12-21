@@ -111,6 +111,14 @@ describe("idle compaction", () => {
     expect(sent).toEqual([]);
   });
 
+  it("never compacts at or past the cache's lifetime, when the daemon closes idle runtimes", async () => {
+    const { compaction, sent } = scenario({ idleMinutes: 60 });
+    await compaction.turnEnded("agent");
+
+    await vi.advanceTimersByTimeAsync(120 * MINUTE);
+    expect(sent).toEqual([]);
+  });
+
   it("arms one timer for turn ends that refresh at the same time", async () => {
     const { compaction, sent } = scenario();
     await Promise.all([compaction.turnEnded("agent"), compaction.turnEnded("agent")]);
