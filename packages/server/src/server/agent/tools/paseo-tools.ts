@@ -3386,7 +3386,9 @@ function createToolCatalog(
     "create_heartbeat",
     {
       title: "Create heartbeat",
-      description: "Create a recurring heartbeat that sends you a prompt on a cron cadence.",
+      // PATCH(heartbeat-docs): createOrReplace below upserts by name and target.
+      description:
+        "Create a recurring heartbeat that sends you a prompt on a cron cadence. A name you already use updates that heartbeat in place, keeping its id, so don't delete the old one afterwards.",
       inputSchema: z
         .object({
           prompt: z.string().trim().min(1, "prompt is required"),

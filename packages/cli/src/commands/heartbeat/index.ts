@@ -161,7 +161,8 @@ export function createHeartbeatCommand(): Command {
       .argument("<prompt>", "Prompt to send")
       .requiredOption("--cron <expr>", "Five-field cron cadence")
       .option("--timezone <iana>", "IANA time zone")
-      .option("--name <name>", "Heartbeat name")
+      // PATCH(heartbeat-docs): unlike MCP create_heartbeat, this never replaces by name.
+      .option("--name <name>", "Heartbeat name. A name already in use adds a second heartbeat")
       .option("--max-runs <n>", "Maximum number of runs")
       .option("--expires-in <duration>", "Time to live"),
   ).action(withOutput(runCreateHeartbeat));
