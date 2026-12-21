@@ -1,7 +1,8 @@
 import { setImmediate } from "node:timers/promises";
 import { ClaudeResultMeter } from "./metrics.js";
 import { ClaudeRuntimeSafety } from "./runtime-safety.js";
-import { isInterruptNotice, prependInterruptNotice } from "./prompt-notices.js"; // PATCH(neutral-interrupt)
+import { INTERRUPT_NOTICE, isPromptNotice, prependNotice } from "./prompt-notices.js"; // PATCH(neutral-interrupt)
+import { ResumableTaskNotice } from "./prompt-notices.js"; // PATCH(claude-resumable-stop)
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
 import { assertChangesAreLive, validateProviderOptions } from "../../provider-options.js";
@@ -75,6 +76,7 @@ import { compactionSizeAfter } from "./compaction-size-after.js"; // PATCH(compa
 import { CLAUDE_USAGE_SOURCE_ID, readClaudeRateLimitUsage } from "./rate-limit-usage.js";
 import {
   ClaudeTaskProtocolSource,
+  type ResumableTask, // PATCH(claude-resumable-stop)
   type ClaudeHookObservationInput,
 } from "./subagents/live-source.js";
 import { observeReplaySubagents, type ClaudeReplayParentFacts } from "./subagents/replay-source.js";
@@ -1024,7 +1026,7 @@ function isClaudeTranscriptNoiseText(value: unknown): boolean {
     isClaudeInterruptPlaceholderText(value) ||
     isClaudeNoResponsePlaceholderText(value) ||
     isClaudeLocalCommandStdout(value) ||
-    isInterruptNotice(value) // PATCH(neutral-interrupt)
+    isPromptNotice(value) // PATCH(neutral-interrupt)
   );
 }
 
@@ -2834,6 +2836,10 @@ class ClaudeAgentSession implements AgentSession {
   private queryStarting = false;
   /** The launch in flight, shared by every caller that asks for a query meanwhile. */
   private queryStart: Promise<Query> | null = null;
+  /** PATCH(claude-resumable-stop): the process a Stop is retiring; see retireOnStop. */
+  private stopRetire: Promise<void> | null = null;
+  /** PATCH(claude-resumable-stop): the Task agents a Stop retired, for the next prompt. */
+  private readonly resumableTaskNotice = new ResumableTaskNotice();
   /** PATCH(neutral-interrupt): an SDK interrupt was sent, so the next prompt corrects its note. */
   private interruptNoticePending = false;
   private pendingInterruptAbort = false;
@@ -2897,6 +2903,7 @@ class ClaudeAgentSession implements AgentSession {
         handle.metadata?.claudePromptSnapshot,
         handle.sessionId,
       );
+      this.resumableTaskNotice.restore(handle.metadata?.claudeResumableTasks); // PATCH(claude-resumable-stop)
     } else {
       this.claudeSessionId = null;
       this.persistence = null;
@@ -3017,10 +3024,16 @@ class ClaudeAgentSession implements AgentSession {
     }
 
     const sdkMessage = this.toSdkUserMessage(prompt);
+    // PATCH(claude-resumable-stop)
+    const resumableNotice = this.resumableTaskNotice.take();
+    if (resumableNotice) {
+      prependNotice(sdkMessage, resumableNotice);
+      this.persistence = null;
+    }
     // PATCH(neutral-interrupt)
     if (this.interruptNoticePending) {
       this.interruptNoticePending = false;
-      prependInterruptNotice(sdkMessage);
+      prependNotice(sdkMessage, INTERRUPT_NOTICE);
     }
     const sdkUserMessageId =
       typeof sdkMessage.uuid === "string" && sdkMessage.uuid.length > 0 ? sdkMessage.uuid : null;
@@ -3051,12 +3064,19 @@ class ClaudeAgentSession implements AgentSession {
         this.mainTurnInFlight ||
         (sdkUserMessageId !== null && !this.unstartedMessages.has(sdkUserMessageId));
       this.rejectAllPendingPermissions(new Error("Permission request canceled"));
+      // PATCH(claude-resumable-stop): read first, as settling the turn cancels its foreground ones.
+      const resumable = this.taskProtocolSource.listResumableTasks();
       this.finishForegroundTurn({
         type: "turn_canceled",
         provider: "claude",
         reason: "Interrupted",
         ...this.deferredSteers.takeUnread(), // PATCH(steer-delivery)
       });
+      // PATCH(claude-resumable-stop)
+      if (resumable.length > 0) {
+        this.retireOnStop(resumable);
+        return;
+      }
       void this.interruptActiveTurn(claudeStartedTurn).catch((error) => {
         this.logger.warn({ err: error }, "Failed to interrupt during cancel");
       });
@@ -3207,12 +3227,34 @@ class ClaudeAgentSession implements AgentSession {
     }
 
     // Withdraw queued steers before announcing that the autonomous turn settled.
-    const interrupt = this.interruptActiveTurn();
+    // PATCH(claude-resumable-stop): with no foreground turn, Stop stops the background work.
+    this.retireOnStop(this.taskProtocolSource.listResumableTasks());
     if (this.autonomousTurn) {
       this.flushPendingToolCalls();
       this.completeAutonomousTurn(this.deferredSteers.takeUnread()); // PATCH(steer-delivery)
     }
-    await interrupt;
+  }
+
+  /**
+   * PATCH(claude-resumable-stop): Stop without an SDK interrupt, which Claude Code records as a
+   * user stop on every Task agent the process owns, and then refuses to resume them. Ending the
+   * process leaves them resumable, and the next prompt names them. What Claude had not started
+   * dies with the process, as an interrupt withdraws it. The kill runs in the background, so Stop
+   * answers at once; ensureQuery waits for it.
+   */
+  private retireOnStop(resumable: readonly ResumableTask[]): void {
+    if (!this.query) return;
+    this.resumableTaskNotice.add(resumable);
+    this.persistence = null;
+    this.rejectAllPendingPermissions(new Error("Permission request canceled"));
+    this.unstartedMessages.clear();
+    this.notificationTurnId = null;
+    this.mainTurnInFlight = false;
+    // Before retireQuery, which reports the tasks failed when it ends a live child.
+    this.failRunningRuntimeTasks("canceled");
+    this.stopRetire = this.retireQuery().finally(() => {
+      this.stopRetire = null;
+    });
   }
 
   async *streamHistory(): AsyncGenerator<AgentStreamEvent> {
@@ -3631,6 +3673,7 @@ class ClaudeAgentSession implements AgentSession {
       metadata: {
         ...persistedConfig,
         ...(promptSnapshot ? { claudePromptSnapshot: { ...promptSnapshot } } : {}),
+        ...this.resumableTaskNotice.toMetadata(), // PATCH(claude-resumable-stop)
       },
     };
     return this.persistence;
@@ -4347,6 +4390,11 @@ class ClaudeAgentSession implements AgentSession {
       // after that turn finishes, when its active query handle has been cleared.
       if (this.query && (!this.queryRestartNeeded || this.activeForegroundQuery === this.query)) {
         return this.query;
+      }
+      // PATCH(claude-resumable-stop): never run two processes against one session.
+      if (this.stopRetire) {
+        await this.stopRetire;
+        continue;
       }
 
       // One launch at a time. Overlapping callers (for example the app and plugins both
@@ -5297,11 +5345,16 @@ class ClaudeAgentSession implements AgentSession {
     this.failRunningRuntimeTasks();
   }
 
-  private failRunningRuntimeTasks(): void {
+  // PATCH(claude-resumable-stop): a Stop's retire cancels the tasks instead.
+  private failRunningRuntimeTasks(outcome: "failed" | "canceled" = "failed"): void {
     for (const finish of this.backgroundStops.values()) finish("connection lost");
     this.runtimeSafety.retire();
+    const observations =
+      outcome === "failed"
+        ? this.taskProtocolSource.failRunningTasks()
+        : this.taskProtocolSource.cancelRunningTasks();
     this.dispatchEvents([
-      ...foldSubagentObservations(this.taskProtocolSource.failRunningTasks()).map(
+      ...foldSubagentObservations(observations).map(
         (event): AgentStreamEvent => ({ type: "provider_subagent", provider: "claude", event }),
       ),
       // The SDK resets its background task set when the CLI process (re)starts.

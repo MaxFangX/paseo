@@ -120,7 +120,10 @@ describe("subagent lifecycle across an interrupt", () => {
     );
   }
 
-  test("a backgrounded child settles after the turn that spawned it is canceled", async () => {
+  // PATCH(claude-resumable-stop): Stop never interrupts a process with a live Task agent, which
+  // would mark it user-stopped for good. It retires the process, which cancels every child,
+  // backgrounded or not, and leaves each one resumable.
+  test("Stop retires a backgrounded child's process instead of interrupting it", async () => {
     const { channel, session, subagentEvents } = await startInterruptibleTurn();
 
     channel.push({
@@ -147,50 +150,26 @@ describe("subagent lifecycle across an interrupt", () => {
 
     await session.interrupt();
 
-    // The child was told to outlive the turn, so cancellation says nothing about it...
-    channel.push({
-      type: "system",
-      subtype: "task_notification",
-      task_id: TASK_ID,
-      tool_use_id: SUBAGENT_ID,
-      status: "completed",
-      usage: { total_tokens: 32271, tool_uses: 2, duration_ms: 10934 },
-    });
-
-    // ...and its completion still routes, because the interrupt did not wipe the task table.
-    await vi.waitFor(() =>
-      expect(subagentEvents).toContainEqual(
-        expect.objectContaining({ id: SUBAGENT_ID, status: "completed" }),
-      ),
-    );
-    expect(statuses(subagentEvents, SUBAGENT_ID)).toEqual(["running", "completed"]);
-    // The sibling stayed in the foreground, so it died with the turn.
+    await vi.waitFor(() => expect(channel.query.return).toHaveBeenCalled());
+    expect(channel.query.interrupt).not.toHaveBeenCalled();
+    expect(statuses(subagentEvents, SUBAGENT_ID)).toEqual(["running", "canceled"]);
     expect(statuses(subagentEvents, SECOND_SUBAGENT_ID)).toEqual(["running", "canceled"]);
 
     await session.close();
   });
 
-  test("a child spawned in the background is not canceled with the turn that spawned it", async () => {
+  // PATCH(claude-resumable-stop): see above.
+  test("Stop retires a child spawned in the background instead of interrupting it", async () => {
     // Claude announces a background spawn on task_started itself and sends no task_updated patch.
     const { channel, session, subagentEvents } = await startInterruptibleTurn({
       is_backgrounded: true,
     });
 
     await session.interrupt();
-    channel.push({
-      type: "system",
-      subtype: "task_notification",
-      task_id: TASK_ID,
-      tool_use_id: SUBAGENT_ID,
-      status: "completed",
-    });
 
-    await vi.waitFor(() =>
-      expect(subagentEvents).toContainEqual(
-        expect.objectContaining({ id: SUBAGENT_ID, status: "completed" }),
-      ),
-    );
-    expect(statuses(subagentEvents, SUBAGENT_ID)).toEqual(["running", "completed"]);
+    await vi.waitFor(() => expect(channel.query.return).toHaveBeenCalled());
+    expect(channel.query.interrupt).not.toHaveBeenCalled();
+    expect(statuses(subagentEvents, SUBAGENT_ID)).toEqual(["running", "canceled"]);
 
     await session.close();
   });

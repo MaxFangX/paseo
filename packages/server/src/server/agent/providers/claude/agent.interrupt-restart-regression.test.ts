@@ -370,9 +370,12 @@ test("interrupt discards a queued steer so it cannot resume the stopped turn", a
   );
 
   // Nothing is queued any more, so a second interrupt has no steer left to discard.
+  // PATCH(claude-resumable-stop): with no turn running it retires the process instead of
+  // interrupting it, so the SDK interrupt count stays at one.
   query()?.cancelAsyncMessage.mockClear();
   await session.interrupt();
-  await waitFor(() => query()?.interrupt.mock.calls.length === 2);
+  await waitFor(() => query()?.return.mock.calls.length === 1);
+  expect(query()?.interrupt).toHaveBeenCalledTimes(1);
   expect(query()?.cancelAsyncMessage).not.toHaveBeenCalled();
 
   await session.close();
@@ -1413,5 +1416,192 @@ test("a steer Claude started is not listed as withdrawn", async () => {
 
   expect(canceled).toBeDefined();
   expect(canceled).not.toHaveProperty("withdrawnSteerClientMessageIds");
+  await session.close();
+});
+
+// PATCH(claude-resumable-stop): Claude Code records an SDK interrupt as a user stop on every
+// Task agent the process owns, and then refuses to resume them.
+const CHILD_TASK_ID = "a1234567890abcdef";
+
+function buildChildTaskStarted(sessionId: string) {
+  return {
+    type: "system",
+    subtype: "task_started",
+    session_id: sessionId,
+    task_id: CHILD_TASK_ID,
+    tool_use_id: "toolu_child",
+    task_type: "local_agent",
+    subagent_type: "general-purpose",
+    description: "Build the ledger",
+    prompt: "Build the ledger module",
+  };
+}
+
+/** Starts a turn whose process owns a running Task agent and a background shell. */
+async function startTurnWithLiveChild(sessionId: string): Promise<{
+  session: AgentSession;
+  queries: ScriptedQuery[];
+  turn: AsyncGenerator<AgentStreamEvent>;
+  turnId: string;
+  observed: AgentStreamEvent[];
+}> {
+  const queries: ScriptedQuery[] = [];
+  queryFactory.mockImplementation(({ prompt }: { prompt: AsyncIterable<unknown> }) => {
+    const scriptedQuery = createScriptedQuery({
+      prompt,
+      sessionId,
+      async handlePrompt({ promptRecord, query }) {
+        if (promptRecord.text === "orchestrate" || promptRecord.text === "queued steer") return;
+        // The submitted prompt reaches the timeline on a later tick than the SDK push.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        query.emit(buildSuccessResult(sessionId));
+      },
+    });
+    queries.push(scriptedQuery);
+    return scriptedQuery;
+  });
+  const session = await new ClaudeAgentClient({
+    logger: createTestLogger(),
+    queryFactory,
+    resolveBinary: async () => "/test/claude/bin",
+  }).createSession({ provider: "claude", cwd: process.cwd() });
+  const observed: AgentStreamEvent[] = [];
+  session.subscribe((event) => {
+    observed.push(event);
+  });
+
+  const turn = streamSession(session, "orchestrate");
+  const start = await turn.next();
+  if (!start.value || start.value.type !== "turn_started" || !start.value.turnId) {
+    throw new Error("Expected the Claude turn to start");
+  }
+  await waitFor(() => queries[0]?.prompts.length === 1);
+  queries[0]?.emit({
+    type: "system",
+    subtype: "background_tasks_changed",
+    session_id: sessionId,
+    tasks: [{ task_id: "shell-1", task_type: "local_bash", description: "Watch the build" }],
+  });
+  queries[0]?.emit(buildChildTaskStarted(sessionId));
+  await consumeUntil(turn, (event) => event.type === "provider_subagent");
+  await waitFor(() =>
+    observed.some((event) => event.type === "background_work" && event.items?.length === 1),
+  );
+  return { session, queries, turn, turnId: start.value.turnId, observed };
+}
+
+function userMessageTexts(events: AgentStreamEvent[]): string[] {
+  return events.flatMap((event) =>
+    event.type === "timeline" && event.item.type === "user_message" ? [event.item.text] : [],
+  );
+}
+
+// PATCH(claude-resumable-stop)
+test("close ends the process without an SDK interrupt, even mid-turn", async () => {
+  const { session, query } = await startSteeredTurn("close-no-interrupt-session");
+
+  await session.close();
+
+  expect(query()?.interrupt).not.toHaveBeenCalled();
+  expect(query()?.close).toHaveBeenCalledTimes(1);
+});
+
+// PATCH(claude-resumable-stop)
+test("Stop mid-turn with a live Task agent retires the process and briefs the next prompt", async () => {
+  const sessionId = "resumable-stop-session";
+  const { session, queries, turn, observed } = await startTurnWithLiveChild(sessionId);
+
+  await session.interrupt();
+  await waitFor(() => queries[0]?.return.mock.calls.length === 1);
+
+  expect(queries[0]?.interrupt).not.toHaveBeenCalled();
+  expect(await collectUntilTerminal(turn)).toContainEqual(
+    expect.objectContaining({ type: "turn_canceled" }),
+  );
+  expect(observed).toContainEqual(
+    expect.objectContaining({
+      type: "provider_subagent",
+      event: expect.objectContaining({ id: "toolu_child", status: "canceled" }),
+    }),
+  );
+  // No stop control may point at the dead process.
+  expect(observed.findLast((event) => event.type === "background_work")).toMatchObject({
+    items: null,
+  });
+
+  // The replacement process reports the child stopped before the next prompt, as on reopen.
+  await session.listCommands!();
+  await waitFor(() => queries.length === 2);
+  queries[1]?.emit({
+    type: "system",
+    subtype: "task_notification",
+    session_id: sessionId,
+    task_id: CHILD_TASK_ID,
+    status: "stopped",
+    summary: "Build the ledger",
+  });
+  queries[1]?.emit({ type: "system", subtype: "session_state_changed", state: "idle" });
+  await waitFor(() => observed.at(-1)?.type === "turn_completed");
+
+  const next = await collectUntilTerminal(streamSession(session, "continue please"));
+  const sent = queries[1]?.prompts[0]?.text ?? "";
+  expect(sent).toMatch(/^<paseo-system>\nPaseo stopped your process/);
+  expect(sent).toContain(`- ${CHILD_TASK_ID}: Build the ledger`);
+  expect(sent).toMatch(/continue please$/);
+  expect(userMessageTexts(next)).toEqual(["continue please"]);
+
+  await collectUntilTerminal(streamSession(session, "and then"));
+  expect(queries[1]?.prompts[1]?.text).toBe("and then");
+  await session.close();
+});
+
+// PATCH(claude-resumable-stop)
+test("a reopened session still names the Task agents a Stop retired", async () => {
+  const sessionId = "resumable-stop-reopen-session";
+  const { session, queries, turn } = await startTurnWithLiveChild(sessionId);
+  await session.interrupt();
+  await collectUntilTerminal(turn);
+  const handle = session.describePersistence();
+  if (!handle) throw new Error("Expected a persistence handle");
+  expect(handle.metadata?.claudeResumableTasks).toEqual([
+    { taskId: CHILD_TASK_ID, description: "Build the ledger" },
+  ]);
+  await session.close();
+
+  const reopened = await new ClaudeAgentClient({
+    logger: createTestLogger(),
+    queryFactory,
+    resolveBinary: async () => "/test/claude/bin",
+  }).resumeSession(handle, { cwd: process.cwd() });
+  await collectUntilTerminal(streamSession(reopened, "continue please"));
+
+  expect(queries[1]?.prompts[0]?.text).toContain(`- ${CHILD_TASK_ID}: Build the ledger`);
+  expect(reopened.describePersistence()?.metadata?.claudeResumableTasks).toBeUndefined();
+  await reopened.close();
+});
+
+// PATCH(claude-resumable-stop): the retire withdraws unread steers as an interrupt does, so the
+// host requeues the ones it owns and the canceled turn lists the rest.
+test("Stop with a live Task agent lists the steers Claude never read", async () => {
+  const { session, queries, turn, turnId } = await startTurnWithLiveChild(
+    "resumable-stop-steer-session",
+  );
+  const steered = await session.steerActiveTurn!("queued steer", {
+    expectedTurnId: turnId,
+    clientMessageId: "steer-client",
+  });
+  expect(steered.status).toBe("accepted");
+  await waitFor(() => queries[0]?.prompts.length === 2);
+
+  await session.interrupt();
+  const events = await collectUntilTerminal(turn);
+
+  expect(queries[0]?.interrupt).not.toHaveBeenCalled();
+  expect(events.find((event) => event.type === "turn_canceled")).toMatchObject({
+    withdrawnSteerClientMessageIds: ["steer-client"],
+  });
+  expect(userMessageTexts(events)).not.toContain("queued steer");
+  await waitFor(() => queries[0]?.return.mock.calls.length === 1);
+  expect(session.hasPendingWakeup!()).toBe(false);
   await session.close();
 });

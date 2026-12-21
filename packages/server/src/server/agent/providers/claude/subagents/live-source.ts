@@ -48,6 +48,13 @@ interface TaskStartedMessage {
   is_backgrounded?: boolean;
 }
 
+/** PATCH(claude-resumable-stop): a running Task agent its parent can resume by SendMessage. */
+export interface ResumableTask {
+  /** Claude's task id, which is the id SendMessage takes. */
+  taskId: string;
+  description: string | undefined;
+}
+
 /** Task-tool subagents. Backgrounded shell commands announce as `local_bash`. */
 export const CLAUDE_SUBAGENT_TASK_TYPE = "local_agent";
 /** Workflow executions use the same announced task lifecycle as Task-tool subagents. */
@@ -183,6 +190,8 @@ export class ClaudeTaskProtocolSource {
   /** Claude facts stay inside the provider boundary; clients receive one compact subtitle. */
   private readonly presentationById = new Map<string, ClaudeSubagentPresentationFacts>();
   private readonly lastSubtitleById = new Map<string, string>();
+  /** PATCH(claude-resumable-stop): the parent's own Task agents, with their descriptions. */
+  private readonly resumableById = new Map<string, string | undefined>();
   private sawTaskStarted = false;
   private sawAnyTask = false;
   private readonly getToolInput: (toolUseId: string) => AgentMetadata | null | undefined;
@@ -293,6 +302,7 @@ export class ClaudeTaskProtocolSource {
     this.lastStatusById.clear();
     this.presentationById.clear();
     this.lastSubtitleById.clear();
+    this.resumableById.clear(); // PATCH(claude-resumable-stop)
     this.sawTaskStarted = false;
     this.sawAnyTask = false;
   }
@@ -337,6 +347,27 @@ export class ClaudeTaskProtocolSource {
     return observations;
   }
 
+  /** PATCH(claude-resumable-stop): a process a Stop retired cancels every task it owned. */
+  cancelRunningTasks(): SubagentObservation[] {
+    const observations: SubagentObservation[] = [];
+    for (const id of this.declaredIds) {
+      if (this.lastStatusById.get(id) !== "running") continue;
+      this.lastStatusById.set(id, "canceled");
+      observations.push({ kind: "status", id, status: "canceled" });
+    }
+    return observations;
+  }
+
+  /** PATCH(claude-resumable-stop): the parent's running Task agents, which SendMessage resumes. */
+  listResumableTasks(): ResumableTask[] {
+    const tasks: ResumableTask[] = [];
+    for (const [taskId, id] of this.subagentIdByTaskId) {
+      if (!this.resumableById.has(id) || this.lastStatusById.get(id) !== "running") continue;
+      tasks.push({ taskId, description: this.resumableById.get(id) });
+    }
+    return tasks;
+  }
+
   private observeTaskStarted(message: TaskStartedMessage): SubagentObservation[] {
     // Recorded before the filter: what this proves is that the CLI announces its tasks, which is
     // true whether or not this particular one is a subagent.
@@ -352,6 +383,12 @@ export class ClaudeTaskProtocolSource {
     const existingId =
       this.subagentIdByTaskId.get(message.task_id) ?? this.adoptRestored(message.task_id);
     this.recordBackgrounded(existingId ?? id, message.is_backgrounded);
+    // PATCH(claude-resumable-stop): a child's own Task agents are its to resume, not the parent's.
+    if (message.task_type === CLAUDE_SUBAGENT_TASK_TYPE && !parentSubagentId) {
+      const resumableId = existingId ?? id;
+      const description = this.resumableById.get(resumableId) ?? readString(message.description);
+      this.resumableById.set(resumableId, description);
+    }
     if (existingId) {
       return this.observeExistingTaskStart(message, id, existingId);
     }

@@ -120,6 +120,20 @@ older cancellation from settling a newer turn. If interruption is rejected or ti
 keeps its active foreground turn and replacement, reload, rewind, and Stop report the failure.
 Accepting new work after an ambiguous interruption would create a split-brain session.
 
+**Claude: Stop never sends the SDK interrupt while a Task agent is alive.**
+`PATCH(claude-resumable-stop)`, fork-only. Claude Code records an SDK interrupt as a user stop on
+every Task agent the process owns (`stoppedByUser` in the agent's meta file) and then refuses
+`SendMessage` to it; the Agent tool's `resume` on such an id silently starts a fresh agent instead.
+Ending the process without an interrupt leaves no mark, and the parent can `SendMessage` each child
+back to life. So Stop retires the process (stdin EOF, tree-kill) whenever no foreground turn is
+running or a Task agent is running: its tasks report `canceled`, its background work empties, and
+steers Claude had not read settle as on an interrupt. Only a Stop on a foreground turn with no live
+Task agent interrupts, and `close()` never does. The retire runs in the background so Stop answers
+at once; `ensureQuery()` waits for it before spawning the replacement. On resume Claude reports the
+retired children `stopped`, and a reopened agent restores them `canceled`, so the session
+remembers them, in its persistence metadata too, and the next prompt opens with a hidden
+`<paseo-system>` block naming them as resumable.
+
 ## Relationships
 
 Agents can launch other agents via the agent-scoped `create_agent` MCP tool. Agent-scoped creation is always asynchronous and always stamps `paseo.parent-agent-id`, pointing back at the caller. Omit `workspaceId` to use the caller's workspace, or pass an existing workspace ID returned by `create_workspace`. Placement never changes parentage.
