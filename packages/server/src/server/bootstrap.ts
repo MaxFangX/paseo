@@ -2,6 +2,7 @@ import { createRealpathAwarePathMatcher } from "../utils/path.js";
 import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
+import { dispatchDeferredProviderSwitch } from "./agent/deferred-provider-switch.js"; // PATCH(deferred-provider-switch)
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import { followBypassAutoDeny } from "./agent/providers/claude/bypass-auto-deny-gate.js"; // PATCH(bypass-auto-deny)
@@ -1572,6 +1573,15 @@ async function assemblePaseoDaemon({
     createDirectoryWorkspace: createScheduleLocalWorkspaceExternal,
     createPaseoWorktreeWorkspace: createSchedulePaseoWorktreeExternal,
     archiveWorkspace: archiveScheduleWorkspaceExternal,
+    // PATCH(deferred-provider-switch)
+    startDeferredProviderSwitch: async (agentId, prompt) =>
+      (await dispatchDeferredProviderSwitch({
+        agentManager,
+        agentStorage,
+        agentId,
+        prompt,
+        logger,
+      })) !== null,
   });
   // Only occurrences before recovery count as downtime. Later slots wait for plugin startup.
   await scheduleService.recover();

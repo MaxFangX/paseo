@@ -14,6 +14,7 @@ import { ForegroundPromptStart } from "./agent-run-state.js";
 import type { AgentStorage } from "./agent-storage.js";
 import { ensureAgentLoaded } from "./agent-loading.js";
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
+import { dispatchDeferredProviderSwitch } from "./deferred-provider-switch.js"; // PATCH(deferred-provider-switch)
 
 export type AgentUnarchiveController = Pick<AgentManager, "notifyAgentState" | "unarchiveSnapshot">;
 
@@ -375,6 +376,8 @@ export interface SendPromptToAgentParams {
   unarchive?: boolean;
   /** See {@link StartAgentRunOptions.clearPendingPermissions}. */
   clearPendingPermissions?: boolean;
+  // PATCH(deferred-provider-switch): the message chose its provider; a deferred switch waits.
+  skipDeferredProviderSwitch?: boolean;
   logger: Logger;
 }
 
@@ -564,6 +567,10 @@ export async function sendPreparedPromptToAgent(
       archivedAtToRestore = record.archivedAt;
     }
   }
+
+  // PATCH(deferred-provider-switch): a deferred switch starts the turn on its new provider.
+  const switched = await dispatchDeferredProviderSwitch(params);
+  if (switched) return switched;
 
   try {
     await ensureAgentLoaded(params.agentId, {

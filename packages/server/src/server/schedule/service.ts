@@ -286,6 +286,8 @@ export interface ScheduleServiceOptions {
   archiveWorkspace: (workspaceId: string) => Promise<void>;
   now?: () => Date;
   runner?: (schedule: StoredSchedule, runId: string) => Promise<ScheduleExecutionResult>;
+  // PATCH(deferred-provider-switch): starts the turn on the agent's deferred provider, if it has one.
+  startDeferredProviderSwitch?: (agentId: string, prompt: string) => Promise<boolean>;
 }
 
 function createDispatchReadiness() {
@@ -314,6 +316,7 @@ export class ScheduleService {
     schedule: StoredSchedule,
     runId: string,
   ) => Promise<ScheduleExecutionResult>;
+  private readonly startDeferredProviderSwitch: ScheduleServiceOptions["startDeferredProviderSwitch"]; // PATCH(deferred-provider-switch)
   private readonly runningScheduleIds = new Set<string>();
   private readonly heartbeatStops = new Map<string, () => Promise<void>>();
   private recovering = false;
@@ -325,6 +328,7 @@ export class ScheduleService {
   constructor(options: ScheduleServiceOptions) {
     this.logger = options.logger.child({ module: "schedule-service" });
     this.agentManager = options.agentManager;
+    this.startDeferredProviderSwitch = options.startDeferredProviderSwitch; // PATCH(deferred-provider-switch)
     this.store = new ScheduleStore(
       join(options.paseoHome, "schedules"),
       this.logger,
@@ -1056,18 +1060,8 @@ export class ScheduleService {
         throw new ScheduleTargetGoneError(`Agent ${schedule.target.agentId} is archived`);
       }
 
-      const agent = await ensureAgentLoaded(schedule.target.agentId, {
-        agentManager: this.agentManager,
-        agentStorage: this.agentStorage,
-        logger: this.logger,
-      });
-      if (this.agentManager.hasInFlightRun(agent.id)) {
-        throw new Error(`Agent ${agent.id} already has an active run`);
-      }
-      await startAgentRun(this.agentManager, agent.id, wrappedPrompt, this.logger, {
-        replaceRunning: true,
-        activeTurnBehavior: "steer",
-      });
+      // PATCH(deferred-provider-switch): the turn start moved to startScheduledTurn.
+      const agent = await this.startScheduledTurn(schedule.target.agentId, wrappedPrompt);
       const waitResult = await this.agentManager.waitForAgentEvent(agent.id, {
         waitForActive: true,
       });
@@ -1174,6 +1168,25 @@ export class ScheduleService {
         }
       }
     }
+  }
+
+  // PATCH(deferred-provider-switch): upstream's turn start, unless a deferred switch started it.
+  private async startScheduledTurn(agentId: string, prompt: string) {
+    const switched = await this.startDeferredProviderSwitch?.(agentId, prompt);
+    const agent = await ensureAgentLoaded(agentId, {
+      agentManager: this.agentManager,
+      agentStorage: this.agentStorage,
+      logger: this.logger,
+    });
+    if (switched) return agent;
+    if (this.agentManager.hasInFlightRun(agent.id)) {
+      throw new Error(`Agent ${agent.id} already has an active run`);
+    }
+    await startAgentRun(this.agentManager, agent.id, prompt, this.logger, {
+      replaceRunning: true,
+      activeTurnBehavior: "steer",
+    });
+    return agent;
   }
 
   private async createScheduleRunWorkspace(

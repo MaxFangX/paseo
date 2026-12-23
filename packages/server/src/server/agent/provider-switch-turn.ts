@@ -1,4 +1,8 @@
 import type { UploadedImage } from "@getpaseo/protocol/agent-types";
+import {
+  readDeferredProviderSwitch,
+  type DeferredProviderSwitch,
+} from "@getpaseo/protocol/deferred-provider-switch"; // PATCH(deferred-provider-switch)
 import type { QueuedProviderSwitch } from "@getpaseo/protocol/messages";
 import type { Logger } from "pino";
 import {
@@ -16,6 +20,11 @@ import {
   type SendPromptToAgentParams,
 } from "./agent-prompt.js";
 import type { AgentPromptInput } from "./agent-sdk-types.js";
+// PATCH(deferred-provider-switch)
+import {
+  clearDeferredProviderSwitch,
+  readAgentDeferredSwitch,
+} from "./deferred-provider-switch.js";
 
 export interface ProviderSwitchTurn {
   agentManager: AgentManager;
@@ -33,6 +42,9 @@ export interface ProviderSwitchTurn {
   admit?: () => boolean;
   /** Publish canonical prompt before turn_started and gate start settlement on prompt publication. */
   publishPromptBeforeTurnStart?: boolean;
+  // PATCH(deferred-provider-switch): the deferred switch this switch makes. Otherwise it ends the
+  // one the agent has when it moves.
+  endsDeferredSwitch?: DeferredProviderSwitch;
 }
 
 /**
@@ -44,7 +56,8 @@ export async function startProviderSwitchTurn(
 ): Promise<PromptDispatchResult & { agent: ManagedAgent }> {
   const { agentManager, agentId, providerSwitch, messageId } = turn;
   let dispatch: PromptDispatchResult | undefined;
-  const switched = await agentManager.switchAgentProvider(agentId, {
+  let ended: DeferredProviderSwitch | null = null; // PATCH(deferred-provider-switch)
+  const switching = agentManager.switchAgentProvider(agentId, {
     toProvider: providerSwitch.provider,
     model: providerSwitch.model,
     modeId: providerSwitch.modeId,
@@ -54,6 +67,8 @@ export async function startProviderSwitchTurn(
     messageId,
     interruptRunning: turn.interruptRunning,
     admitFirstTurn: async (result, switchReservationToken) => {
+      // PATCH(deferred-provider-switch): read in the agent's lane, which the switch holds.
+      ended = turn.endsDeferredSwitch ?? readDeferredProviderSwitch(result.agent.metadata);
       try {
         await turn.beforeDispatch?.();
         dispatch = await startAgentRun(agentManager, agentId, result.handoffPrompt, turn.logger, {
@@ -75,6 +90,10 @@ export async function startProviderSwitchTurn(
       }
     },
   });
+  // PATCH(deferred-provider-switch): a switch that moves the agent ends its deferred switch.
+  const switched = await switching.finally(() =>
+    clearDeferredProviderSwitch(agentManager, agentId, ended, turn.logger),
+  );
   if (!dispatch) throw new Error(`Provider switch for agent ${agentId} started no turn`);
   return { ...dispatch, agent: switched.agent };
 }
@@ -108,6 +127,12 @@ export async function runQueuedProviderSwitch(
   queued: QueuedSwitchDispatch,
 ): Promise<PromptDispatchResult> {
   const { providerSwitch, messageId, ...send } = queued;
+  // PATCH(deferred-provider-switch): the deferred switch a choice of the current provider ends.
+  const ended = await readAgentDeferredSwitch(
+    queued.agentManager,
+    queued.agentStorage,
+    queued.agentId,
+  );
   try {
     return await startProviderSwitchTurn({
       agentManager: queued.agentManager,
@@ -123,8 +148,11 @@ export async function runQueuedProviderSwitch(
     });
   } catch (error) {
     if (error instanceof AgentAlreadyOnProviderError) {
+      // PATCH(deferred-provider-switch): the provider chosen here overrides a deferred one.
+      await clearDeferredProviderSwitch(queued.agentManager, queued.agentId, ended, queued.logger);
       return sendPreparedPromptToAgent({
         ...send,
+        skipDeferredProviderSwitch: true, // PATCH(deferred-provider-switch)
         runOptions: { clientMessageId: messageId },
         beforeDispatch: () => applySettings(queued.agentManager, queued.agentId, providerSwitch),
       });
@@ -137,7 +165,8 @@ export async function runQueuedProviderSwitch(
   }
 }
 
-async function applySettings(
+// PATCH(deferred-provider-switch): exported for deferred-provider-switch.ts.
+export async function applySettings(
   agentManager: AgentManager,
   agentId: string,
   { model, modeId, thinkingOptionId, providerOptions }: QueuedProviderSwitch,

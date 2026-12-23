@@ -97,6 +97,10 @@ import { ProviderPaseoToolsPolicySchema } from "./provider-config.js";
 import { TOOL_CALL_ICON_NAMES } from "./agent-types.js";
 import { WORKSPACE_LABEL_COLORS } from "./workspace-labels.js";
 import {
+  AgentProviderSetDeferredSwitchRequestMessageSchema,
+  AgentProviderSetDeferredSwitchResponseMessageSchema,
+} from "./deferred-provider-switch.js"; // PATCH(deferred-provider-switch)
+import {
   ChatCreateRequestSchema,
   ChatListRequestSchema,
   ChatInspectRequestSchema,
@@ -4199,6 +4203,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentForkNativeRequestMessageSchema, // PATCH(native-fork)
   AgentSteerOnlyRequestMessageSchema, // PATCH(steer-only)
   AgentMoveRequestMessageSchema, // PATCH(agent-move)
+  AgentProviderSetDeferredSwitchRequestMessageSchema, // PATCH(deferred-provider-switch)
   AgentMarkUnreadRequestMessageSchema, // PATCH(agent-mark-unread)
   SetAgentModeRequestMessageSchema,
   SetAgentModelRequestMessageSchema,
@@ -4695,6 +4700,8 @@ export const ServerInfoStatusPayloadSchema = z
         agentSteerOnly: z.boolean().optional(),
         // PATCH(agent-move): the daemon handles agent.move.request.
         agentMove: z.boolean().optional(),
+        // PATCH(deferred-provider-switch): the daemon handles agent.provider.set_deferred_switch.request.
+        agentDeferredProviderSwitch: z.boolean().optional(),
         // PATCH(agent-mark-unread): the daemon handles agent.mark_unread.request.
         agentMarkUnread: z.boolean().optional(),
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.
@@ -8724,6 +8731,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentForkNativeResponseMessageSchema, // PATCH(native-fork)
   AgentSteerOnlyResponseMessageSchema, // PATCH(steer-only)
   AgentMoveResponseMessageSchema, // PATCH(agent-move)
+  AgentProviderSetDeferredSwitchResponseMessageSchema, // PATCH(deferred-provider-switch)
   AgentMarkUnreadResponseMessageSchema, // PATCH(agent-mark-unread)
   CancelAgentResponseMessageSchema,
   ClearAgentAttentionResponseMessageSchema,

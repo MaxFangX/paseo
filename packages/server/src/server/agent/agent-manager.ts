@@ -4524,9 +4524,16 @@ export class AgentManager {
   async setMetadata(
     agentId: string,
     patch: Record<string, JsonValue | null>,
+    // PATCH(deferred-provider-switch): writes only if the metadata, as the lane reaches it, passes.
+    onlyIf?: (metadata: AgentMetadata) => boolean,
   ): Promise<AgentMetadata> {
     return this.runLifecycleMutation(agentId, async () => {
       const liveAgent = this.agents.get(agentId);
+      // PATCH(deferred-provider-switch)
+      if (onlyIf) {
+        const current = liveAgent?.metadata ?? (await this.registry?.get(agentId))?.metadata ?? {};
+        if (!onlyIf(current)) return current;
+      }
       if (liveAgent) {
         liveAgent.metadata = applyRecordPatch<JsonValue>(liveAgent.metadata, patch);
         this.touchUpdatedAt(liveAgent);

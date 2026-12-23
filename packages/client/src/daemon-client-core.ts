@@ -43,6 +43,10 @@ import {
   type SyncStore,
 } from "./sync/index.js";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
+import type {
+  AgentProviderSetDeferredSwitchResponseMessage,
+  DeferredProviderSwitchTarget,
+} from "@getpaseo/protocol/deferred-provider-switch"; // PATCH(deferred-provider-switch)
 import type { z } from "zod";
 import type { SessionEventSubscription, WSOutboundMessage } from "@getpaseo/protocol/messages";
 import type { WirePath } from "@getpaseo/protocol/validation/unknown-variants";
@@ -1024,6 +1028,9 @@ export type FetchAgentTimelinePayload = FetchAgentTimelineResponseMessage["paylo
 export type AgentForkContextPayload = AgentForkContextResponseMessage["payload"];
 export type AgentForkNativePayload = AgentForkNativeResponseMessage["payload"]; // PATCH(native-fork)
 export type AgentMovePayload = AgentMoveResponseMessage["payload"]; // PATCH(agent-move)
+// PATCH(deferred-provider-switch)
+export type SetDeferredProviderSwitchPayload =
+  AgentProviderSetDeferredSwitchResponseMessage["payload"];
 
 export type FetchAgentTimelineDirection = FetchAgentTimelinePayload["direction"];
 export type FetchAgentTimelineProjection = FetchAgentTimelinePayload["projection"];
@@ -3088,6 +3095,21 @@ export class DaemonClientCore {
     const payload = await this.sendNamespacedCorrelatedSessionRequest<"agent.move.response">({
       message: { type: "agent.move.request", agentId, workspaceId },
     });
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    return payload;
+  }
+
+  // PATCH(deferred-provider-switch): `target: null` clears it. Results come per agent, in order.
+  async setDeferredProviderSwitch(
+    agentIds: string[],
+    target: DeferredProviderSwitchTarget | null,
+  ): Promise<SetDeferredProviderSwitchPayload> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"agent.provider.set_deferred_switch.response">(
+        { message: { type: "agent.provider.set_deferred_switch.request", agentIds, target } },
+      );
     if (payload.error) {
       throw new Error(payload.error);
     }

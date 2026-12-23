@@ -378,6 +378,7 @@ import { resolveWorktreeSourceCwd } from "./workspace-source.js";
 import { coldSendNotice } from "./agent/cold-send.js"; // PATCH(cold-send)
 import { buildAgentSteerOnlyResponse } from "./agent/steer-only.js"; // PATCH(steer-only)
 import { buildAgentMoveResponse } from "./agent/move-agent.js"; // PATCH(agent-move)
+import { buildSetDeferredSwitchResponse } from "./agent/deferred-provider-switch.js"; // PATCH(deferred-provider-switch)
 import {
   buildAgentForkNativeResponse,
   createForkedAgent,
@@ -3531,6 +3532,8 @@ export class Session {
         return this.handleDetachAgentRequest(msg.agentId, msg.requestId);
       case "agent.move.request": // PATCH(agent-move)
         return this.handleAgentMoveRequest(msg);
+      case "agent.provider.set_deferred_switch.request": // PATCH(deferred-provider-switch)
+        return this.handleSetDeferredProviderSwitchRequest(msg);
       case "agent.fork_native.request": // PATCH(native-fork)
         return this.handleAgentForkNativeRequest(msg);
       default:
@@ -10211,6 +10214,21 @@ export class Session {
       msg,
     );
     this.emit({ type: "agent.move.response", payload });
+  }
+
+  // PATCH(deferred-provider-switch)
+  private async handleSetDeferredProviderSwitchRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.provider.set_deferred_switch.request" }>,
+  ): Promise<void> {
+    const payload = await buildSetDeferredSwitchResponse(
+      {
+        agentManager: this.agentManager,
+        resolveAgentId: (identifier) => this.resolveAgentIdentifier(identifier),
+        logger: this.sessionLogger,
+      },
+      msg,
+    );
+    this.emit({ type: "agent.provider.set_deferred_switch.response", payload });
   }
 
   // PATCH(native-fork)
