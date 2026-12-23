@@ -250,6 +250,14 @@ export const zhCN: TranslationResources = {
       switchingNextMessage: "下一条消息将切换到 {{provider}}",
       switchingAfterTurn: "本轮结束后将切换到 {{provider}}",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "下一条消息将切换到 {{target}}",
+      afterTurn: "本轮结束后的第一条消息将切换到 {{target}}",
+      failed: "无法切换到 {{target}}：{{error}}",
+      clear: "清除",
+      clearFailed: "无法清除切换",
+    },
     clientCommands: {
       archiveAgent: "归档当前 Agent",
       freshDraft: "归档此 Agent 并开始新的草稿",

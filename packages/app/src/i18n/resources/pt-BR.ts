@@ -251,6 +251,14 @@ export const ptBR: TranslationResources = {
       switchingNextMessage: "Trocando para {{provider}} na próxima mensagem",
       switchingAfterTurn: "Trocará para {{provider}} após este turno",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "Trocará para {{target}} na próxima mensagem",
+      afterTurn: "Trocará para {{target}} na primeira mensagem após este turno",
+      failed: "Não foi possível trocar para {{target}}: {{error}}",
+      clear: "Limpar",
+      clearFailed: "Não foi possível limpar a troca",
+    },
     clientCommands: {
       archiveAgent: "Arquivar o agente atual",
       freshDraft: "Arquivar este agente e iniciar um novo rascunho",

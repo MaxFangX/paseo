@@ -252,6 +252,14 @@ export const es: TranslationResources = {
       switchingNextMessage: "Cambiando a {{provider}} en el próximo mensaje",
       switchingAfterTurn: "Se cambiará a {{provider}} después de este turno",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "Cambiará a {{target}} en el próximo mensaje",
+      afterTurn: "Cambiará a {{target}} en el primer mensaje después de este turno",
+      failed: "No se pudo cambiar a {{target}}: {{error}}",
+      clear: "Borrar",
+      clearFailed: "No se pudo borrar el cambio",
+    },
     clientCommands: {
       archiveAgent: "Archivar el agente actual",
       freshDraft: "Archive este agente y comience un nuevo borrador",

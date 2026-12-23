@@ -7,6 +7,11 @@ import { resolveAgentLabel } from "@/panels/tab-labels";
 import { useSessionStore, selectAgentTurnPresentation, type Agent } from "@/stores/session-store";
 import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
 import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
+// PATCH(deferred-provider-switch)
+import {
+  useDeferredProviderSwitch,
+  withDeferredProviderSwitch,
+} from "@/agent-presentation/deferred-provider-switch";
 
 export { resolveAgentLabel };
 
@@ -50,7 +55,13 @@ export function useAgentDescriptor(
     }),
   );
   const icon = useProviderIcon(descriptorState.provider, context.serverId);
-  return buildAgentDescriptor({ ...descriptorState, icon });
+  const deferredSwitch = useDeferredProviderSwitch(context.serverId, target.agentId); // PATCH(deferred-provider-switch)
+  // PATCH(deferred-provider-switch): marks an agent that switches on its next message.
+  return withDeferredProviderSwitch(
+    buildAgentDescriptor({ ...descriptorState, icon }),
+    deferredSwitch,
+    formatProviderLabel,
+  );
 }
 
 /**

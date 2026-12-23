@@ -252,6 +252,14 @@ export const ja: TranslationResources = {
       switchingNextMessage: "次のメッセージで {{provider}} に切り替えます",
       switchingAfterTurn: "このターン終了後に {{provider}} に切り替えます",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "次のメッセージで {{target}} に切り替えます",
+      afterTurn: "このターン終了後の最初のメッセージで {{target}} に切り替えます",
+      failed: "{{target}} に切り替えられませんでした: {{error}}",
+      clear: "クリア",
+      clearFailed: "切り替えをクリアできませんでした",
+    },
     clientCommands: {
       archiveAgent: "現在のエージェントをアーカイブ",
       freshDraft: "このエージェントをアーカイブして新しい下書きを開始",

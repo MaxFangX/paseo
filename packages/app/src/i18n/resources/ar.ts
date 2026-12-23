@@ -250,6 +250,14 @@ export const ar: TranslationResources = {
       switchingNextMessage: "التبديل إلى {{provider}} في الرسالة التالية",
       switchingAfterTurn: "سيتم التبديل إلى {{provider}} بعد هذا الدور",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "سيتم التبديل إلى {{target}} في الرسالة التالية",
+      afterTurn: "سيتم التبديل إلى {{target}} في أول رسالة بعد هذا الدور",
+      failed: "تعذّر التبديل إلى {{target}}: {{error}}",
+      clear: "مسح",
+      clearFailed: "تعذّر مسح التبديل",
+    },
     clientCommands: {
       archiveAgent: "أرشفة الوكيل الحالي",
       freshDraft: "أرشفة هذا الوكيل وابدأ مسودة جديدة",

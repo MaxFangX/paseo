@@ -87,6 +87,7 @@ import { AgentCacheStateBadge } from "@/components/cache-state-badge"; // PATCH(
 import { ColdSendWarning } from "@/composer/cold-send-warning"; // PATCH(cold-send)
 import { createSteerAwareSubmissionWriter } from "@/composer/pending-steers"; // PATCH(steer-delivery)
 import { PendingSteerTrack } from "@/composer/pending-steer-track"; // PATCH(steer-delivery)
+import { DeferredProviderSwitchNotice } from "@/composer/deferred-provider-switch-notice"; // PATCH(deferred-provider-switch)
 import { useImageAttachmentPicker } from "@/hooks/use-image-attachment-picker";
 import {
   selectAgentOptimisticSteerContext,
@@ -2690,6 +2691,15 @@ function ComposerContentImpl({
               />
             ) : null}
             {isFullscreen ? null : stagedSwitchBannerNode}
+            {/* PATCH(deferred-provider-switch): a staged switch, sent with the message, wins. */}
+            {isFullscreen || stagedSwitch ? null : (
+              <DeferredProviderSwitchNotice
+                serverId={serverId}
+                agentId={agentId}
+                isAgentRunning={isAgentRunning}
+                providerLabel={providerLabel}
+              />
+            )}
             {!isFullscreen && sendErrorNode}
             {/* PATCH(cold-send) */}
             {isFullscreen ? null : (

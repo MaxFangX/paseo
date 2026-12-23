@@ -248,6 +248,14 @@ export const en = {
       switchingNextMessage: "Switching to {{provider}} on next message",
       switchingAfterTurn: "Will switch to {{provider}} after this turn",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "Switches to {{target}} on the next message",
+      afterTurn: "Switches to {{target}} on the first message after this turn",
+      failed: "Couldn't switch to {{target}}: {{error}}",
+      clear: "Clear",
+      clearFailed: "Couldn't clear the switch",
+    },
     clientCommands: {
       archiveAgent: "Archive the current agent",
       freshDraft: "Archive this agent and start a fresh draft",

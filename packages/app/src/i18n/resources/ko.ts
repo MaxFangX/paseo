@@ -250,6 +250,14 @@ export const ko: TranslationResources = {
       switchingNextMessage: "다음 메시지에서 {{provider}}(으)로 전환합니다",
       switchingAfterTurn: "이 턴이 끝난 후 {{provider}}(으)로 전환합니다",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "다음 메시지에서 {{target}}(으)로 전환합니다",
+      afterTurn: "이 턴이 끝난 후 첫 메시지에서 {{target}}(으)로 전환합니다",
+      failed: "{{target}}(으)로 전환하지 못했습니다: {{error}}",
+      clear: "지우기",
+      clearFailed: "전환을 지우지 못했습니다",
+    },
     clientCommands: {
       archiveAgent: "현재 에이전트 보관",
       freshDraft: "이 에이전트를 보관하고 새 초안을 시작합니다",

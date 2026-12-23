@@ -252,6 +252,14 @@ export const ru: TranslationResources = {
       switchingNextMessage: "Переключение на {{provider}} в следующем сообщении",
       switchingAfterTurn: "Переключение на {{provider}} после этого хода",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "Переключится на {{target}} при следующем сообщении",
+      afterTurn: "Переключится на {{target}} при первом сообщении после этого хода",
+      failed: "Не удалось переключиться на {{target}}: {{error}}",
+      clear: "Очистить",
+      clearFailed: "Не удалось очистить переключение",
+    },
     clientCommands: {
       archiveAgent: "Архивировать текущего агента",
       freshDraft: "Архивировать этого агента и создать новый черновик",

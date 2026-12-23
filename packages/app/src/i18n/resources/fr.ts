@@ -253,6 +253,14 @@ export const fr: TranslationResources = {
       switchingNextMessage: "Passage à {{provider}} au prochain message",
       switchingAfterTurn: "Passage à {{provider}} après ce tour",
     },
+    // PATCH(deferred-provider-switch)
+    deferredProviderSwitch: {
+      nextMessage: "Passe à {{target}} au prochain message",
+      afterTurn: "Passe à {{target}} au premier message après ce tour",
+      failed: "Impossible de passer à {{target}} : {{error}}",
+      clear: "Effacer",
+      clearFailed: "Impossible d’effacer le changement",
+    },
     clientCommands: {
       archiveAgent: "Archiver l’agent actuel",
       freshDraft: "Archiver cet agent et démarrer un nouveau brouillon",
