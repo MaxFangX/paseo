@@ -15,6 +15,7 @@ import { addImportOptions, runImportCommand } from "./import.js";
 import { runUpdateCommand } from "./update.js";
 import { runDetachCommand } from "./detach.js";
 import { addOpenOptions, runOpenCommand } from "./open.js";
+import { addDeferredSwitchCommand } from "./deferred-switch.js"; // PATCH(deferred-provider-switch)
 import { withOutput } from "../../output/index.js";
 import {
   addDaemonHostOption,
@@ -108,6 +109,8 @@ export function createAgentCommand(): Command {
         [],
       ),
   ).action(withOutput(runUpdateCommand));
+
+  addDeferredSwitchCommand(agent); // PATCH(deferred-provider-switch)
 
   return agent;
 }
