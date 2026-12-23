@@ -1,4 +1,4 @@
-import type { IdleCompactionSettings } from "../shared/settings.js";
+import type { IdleCompactionSettings, ProviderSettings } from "../shared/settings.js";
 
 /** The part of an agent handle that idle compaction reads and drives. */
 export interface IdleAgent {
@@ -6,13 +6,41 @@ export interface IdleAgent {
   readonly archivedAt: string | null;
   readonly pendingPermissions: readonly unknown[] | null;
   readonly lastUsage: { contextWindowUsedTokens?: number } | null;
-  current(): { lastResponseAt?: string | null } | null;
+  readonly metadata: Readonly<Record<string, unknown>> | null;
+  current(): { provider?: string; lastResponseAt?: string | null } | null;
   refresh(): Promise<unknown>;
   send(text: string, options: { activeTurnBehavior: "steer" }): Promise<unknown>;
 }
 
-/** Claude's prompt cache lifetime. */
-const CACHE_TTL_MS = 60 * 60_000;
+/**
+ * At this idle time the daemon closes an agent's runtime (idle-runtime-cleanup, 60 minutes after
+ * its last activity), which a compaction sent while it closes would start again. Claude's prompt
+ * cache lasts as long; past it, a compaction re-writes the whole context itself.
+ */
+const MAX_IDLE_MS = 60 * 60_000;
+
+/** `DEFERRED_PROVIDER_SWITCH_KEY` from `@getpaseo/protocol`, which plugins can't import. */
+const DEFERRED_SWITCH_KEY = "paseo.deferredProviderSwitch";
+
+/** The settings for a provider's agents, or none for a provider that is never compacted. */
+function providerSettings(
+  settings: IdleCompactionSettings,
+  provider: string,
+): ProviderSettings | undefined {
+  if (provider === "claude") return settings;
+  if (provider === "codex") return settings.codex;
+  return undefined;
+}
+
+/**
+ * Whether a switch waits for the agent's next message. That switch hands the new provider a
+ * summary of Paseo's own timeline, so a compaction before it saves nothing. A failed one is not
+ * retried until it is set again.
+ */
+function switchPending(agent: IdleAgent): boolean {
+  const deferred = agent.metadata?.[DEFERRED_SWITCH_KEY];
+  return typeof deferred === "object" && deferred !== null && !("failure" in deferred);
+}
 
 interface Dependencies {
   settings(): IdleCompactionSettings;
@@ -21,9 +49,10 @@ interface Dependencies {
 }
 
 /**
- * Compacts a large Claude agent shortly before its prompt cache expires. The next request to an
- * agent whose cache has expired re-writes its whole context at the cache-write price; a compaction
- * while the cache is warm reads it at the cache-read price, and leaves a small context to re-write.
+ * Compacts a large Claude or Codex agent once it has been idle for a while. For Claude it races
+ * the prompt cache: once the cache expires, the next request re-writes the whole context at the
+ * cache-write price, while a compaction before then reads it at the cache-read price and leaves a
+ * small context to re-write.
  */
 export function createIdleCompaction(deps: Dependencies) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -38,12 +67,9 @@ export function createIdleCompaction(deps: Dependencies) {
 
   /**
    * Times the idle period from the provider's last answer, which a turn refused for a usage limit
-   * leaves alone, or from now when the daemon does not report it. Past the cache's lifetime there
-   * is nothing left to save: a compaction then re-writes the whole context itself. That is also
-   * when the daemon closes an idle runtime (idle-runtime-cleanup, 60 minutes after the agent's
-   * last activity), which a compaction sent while it closes would start again.
+   * leaves alone, or from now when the daemon does not report it.
    */
-  async function arm(agentId: string, idleMs: number): Promise<void> {
+  async function arm(agentId: string, provider: string, idleMs: number): Promise<void> {
     const agent = deps.agent(agentId);
     await agent.refresh();
     if (closed) return;
@@ -51,11 +77,11 @@ export function createIdleCompaction(deps: Dependencies) {
     const elapsed = Number.isNaN(respondedAt) ? 0 : Date.now() - respondedAt;
     // Another turn end may have armed a timer while this one refreshed.
     cancel(agentId);
-    if (Math.max(elapsed, idleMs) >= CACHE_TTL_MS) return;
+    if (Math.max(elapsed, idleMs) >= MAX_IDLE_MS) return;
     const timer = setTimeout(
       () => {
         timers.delete(agentId);
-        compactIfIdle(agentId).catch((error) =>
+        compactIfIdle(agentId, provider).catch((error) =>
           deps.log(`Idle compaction of agent ${agentId} failed: ${String(error)}`),
         );
       },
@@ -64,19 +90,23 @@ export function createIdleCompaction(deps: Dependencies) {
     timers.set(agentId, timer);
   }
 
-  async function compactIfIdle(agentId: string): Promise<void> {
-    const settings = deps.settings();
-    if (!settings.enabled) return;
+  async function compactIfIdle(agentId: string, provider: string): Promise<void> {
+    const settings = providerSettings(deps.settings(), provider);
+    if (!settings?.enabled) return;
     const agent = deps.agent(agentId);
     await agent.refresh();
     if (agent.status !== "idle" || agent.archivedAt || agent.pendingPermissions?.length) return;
+    // The agent moved to another provider, or moves with its next message.
+    if (agent.current()?.provider !== provider || switchPending(agent)) return;
     const used = agent.lastUsage?.contextWindowUsedTokens ?? 0;
     if (used <= settings.thresholdTokens) return;
 
-    deps.log(`Compacting idle agent ${agentId} at ${used} tokens`);
+    deps.log(`Compacting idle ${provider} agent ${agentId} at ${used} tokens`);
+    // Codex compacts outside the turn queue, in a turn of its own. Should it fail to start that
+    // turn, the agent's next turn end is taken for this one's, and that idle period goes unwatched.
     compacting.add(agentId);
     try {
-      // Should a turn have started since the refresh, steering leaves it running.
+      // Should a Claude turn have started since the refresh, steering leaves it running.
       await agent.send("/compact", { activeTurnBehavior: "steer" });
     } catch (error) {
       compacting.delete(agentId);
@@ -86,13 +116,13 @@ export function createIdleCompaction(deps: Dependencies) {
 
   return {
     turnStarted: cancel,
-    async turnEnded(agentId: string): Promise<void> {
+    async turnEnded(agentId: string, provider: string): Promise<void> {
       cancel(agentId);
       // One compaction per idle period: its own turn's end does not arm another.
       if (compacting.delete(agentId)) return;
-      const settings = deps.settings();
-      if (!settings.enabled) return;
-      await arm(agentId, settings.idleMinutes * 60_000).catch((error) =>
+      const settings = providerSettings(deps.settings(), provider);
+      if (!settings?.enabled) return;
+      await arm(agentId, provider, settings.idleMinutes * 60_000).catch((error) =>
         deps.log(`Idle compaction of agent ${agentId} could not be armed: ${String(error)}`),
       );
     },

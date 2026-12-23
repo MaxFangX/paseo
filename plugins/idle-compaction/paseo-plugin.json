@@ -1,5 +1,5 @@
 {
   "id": "idle-compaction",
-  "description": "Compacts large idle Claude agents before their prompt cache expires",
+  "description": "Compacts large idle Claude agents before their prompt cache expires, and Codex agents when turned on",
   "requirements": { "paseo": ">=0.14.0" }
 }

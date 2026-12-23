@@ -31,8 +31,7 @@ export default function contribute(server: PluginServerContext) {
   server.addHook("agent.turn.after", async (event, context) => {
     paseo = context.paseo;
     void readSettings();
-    // The cache lifetime the timer races is Claude's.
-    if (event.agent.provider === "claude") void compaction.turnEnded(event.agent.id);
+    void compaction.turnEnded(event.agent.id, event.agent.provider);
   });
   server.addHook("agent.archive.after", async (event) => compaction.forget(event.agent.id));
   server.addHook("agent.close.after", async (event) => compaction.forget(event.agent.id));
