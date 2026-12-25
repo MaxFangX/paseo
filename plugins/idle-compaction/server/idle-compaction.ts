@@ -96,6 +96,8 @@ export function createIdleCompaction(deps: Dependencies) {
     const agent = deps.agent(agentId);
     await agent.refresh();
     if (agent.status !== "idle" || agent.archivedAt || agent.pendingPermissions?.length) return;
+    // Check after refresh so pause and resume both apply to an already armed timer.
+    if (agent.metadata?.["paseo.idleCompactionPaused"] === true) return;
     // The agent moved to another provider, or moves with its next message.
     if (agent.current()?.provider !== provider || switchPending(agent)) return;
     const used = agent.lastUsage?.contextWindowUsedTokens ?? 0;

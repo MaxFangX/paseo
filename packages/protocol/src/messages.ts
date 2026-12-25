@@ -97,6 +97,10 @@ import { ProviderPaseoToolsPolicySchema } from "./provider-config.js";
 import { TOOL_CALL_ICON_NAMES } from "./agent-types.js";
 import { WORKSPACE_LABEL_COLORS } from "./workspace-labels.js";
 import {
+  AgentIdleCompactionSetPausedRequestSchema,
+  AgentIdleCompactionSetPausedResponseSchema,
+} from "./idle-compaction-pause.js"; // PATCH(idle-compaction-pause)
+import {
   AgentProviderSetDeferredSwitchRequestMessageSchema,
   AgentProviderSetDeferredSwitchResponseMessageSchema,
 } from "./deferred-provider-switch.js"; // PATCH(deferred-provider-switch)
@@ -4203,6 +4207,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentForkNativeRequestMessageSchema, // PATCH(native-fork)
   AgentSteerOnlyRequestMessageSchema, // PATCH(steer-only)
   AgentMoveRequestMessageSchema, // PATCH(agent-move)
+  AgentIdleCompactionSetPausedRequestSchema, // PATCH(idle-compaction-pause)
   AgentProviderSetDeferredSwitchRequestMessageSchema, // PATCH(deferred-provider-switch)
   AgentMarkUnreadRequestMessageSchema, // PATCH(agent-mark-unread)
   SetAgentModeRequestMessageSchema,
@@ -4700,6 +4705,7 @@ export const ServerInfoStatusPayloadSchema = z
         agentSteerOnly: z.boolean().optional(),
         // PATCH(agent-move): the daemon handles agent.move.request.
         agentMove: z.boolean().optional(),
+        agentIdleCompactionPause: z.boolean().optional(), // PATCH(idle-compaction-pause)
         // PATCH(deferred-provider-switch): the daemon handles agent.provider.set_deferred_switch.request.
         agentDeferredProviderSwitch: z.boolean().optional(),
         // PATCH(agent-mark-unread): the daemon handles agent.mark_unread.request.
@@ -8731,6 +8737,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentForkNativeResponseMessageSchema, // PATCH(native-fork)
   AgentSteerOnlyResponseMessageSchema, // PATCH(steer-only)
   AgentMoveResponseMessageSchema, // PATCH(agent-move)
+  AgentIdleCompactionSetPausedResponseSchema, // PATCH(idle-compaction-pause)
   AgentProviderSetDeferredSwitchResponseMessageSchema, // PATCH(deferred-provider-switch)
   AgentMarkUnreadResponseMessageSchema, // PATCH(agent-mark-unread)
   CancelAgentResponseMessageSchema,

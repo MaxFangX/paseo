@@ -3090,6 +3090,8 @@ export class Session {
 
   private dispatchMetadataMessage(msg: SessionInboundMessage): Promise<void> | undefined {
     switch (msg.type) {
+      case "agent.idle_compaction.set_paused.request": // PATCH(idle-compaction-pause)
+        return this.handleIdleCompactionPause(msg);
       case "agent.metadata.update.request":
         return this.handleAgentMetadataUpdateRequest(msg);
       case "workspace.metadata.update.request":
@@ -4770,6 +4772,25 @@ export class Session {
         },
       });
     }
+  }
+
+  // PATCH(idle-compaction-pause)
+  private async handleIdleCompactionPause(
+    request: Extract<SessionInboundMessage, { type: "agent.idle_compaction.set_paused.request" }>,
+  ): Promise<void> {
+    const { requestId, agentId, paused } = request;
+    let error: string | null = null;
+    try {
+      await this.agentManager.setMetadata(agentId, {
+        "paseo.idleCompactionPaused": paused ? true : null,
+      });
+    } catch (cause) {
+      error = getErrorMessageOr(cause, "Failed to update idle compaction");
+    }
+    this.emit({
+      type: "agent.idle_compaction.set_paused.response",
+      payload: { requestId, agentId, paused, error },
+    });
   }
 
   private async handleAgentMetadataUpdateRequest(

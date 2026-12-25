@@ -231,6 +231,36 @@ describe("idle compaction", () => {
   });
 
   it.each(["claude", "codex"])(
+    "skips an armed %s timer when paused and waits for a new turn after resume",
+    async (provider) => {
+      const { compaction, sent, state, turnEnded } = scenario(codexOn(), provider);
+      await turnEnded();
+      state.metadata["paseo.idleCompactionPaused"] = true;
+      await vi.advanceTimersByTimeAsync(50 * MINUTE);
+      expect(sent).toEqual([]);
+
+      delete state.metadata["paseo.idleCompactionPaused"];
+      await vi.advanceTimersByTimeAsync(50 * MINUTE);
+      expect(sent).toEqual([]);
+
+      compaction.turnStarted("agent");
+      await turnEnded();
+      await vi.advanceTimersByTimeAsync(50 * MINUTE);
+      expect(sent).toEqual(["/compact"]);
+    },
+  );
+
+  it("keeps the original deadline when resumed before the timer fires", async () => {
+    const { sent, state, turnEnded } = scenario();
+    state.metadata["paseo.idleCompactionPaused"] = true;
+    await turnEnded();
+    await vi.advanceTimersByTimeAsync(49 * MINUTE);
+    delete state.metadata["paseo.idleCompactionPaused"];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(sent).toEqual(["/compact"]);
+  });
+
+  it.each(["claude", "codex"])(
     "leaves a %s agent alone while a switch waits for its next message",
     async (provider) => {
       const { sent, state, turnEnded } = scenario(codexOn(), provider);

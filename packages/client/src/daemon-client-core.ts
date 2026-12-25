@@ -3101,6 +3101,21 @@ export class DaemonClientCore {
     return payload;
   }
 
+  // PATCH(idle-compaction-pause)
+  async setAgentIdleCompactionPaused(agentId: string, paused: boolean): Promise<boolean> {
+    if (this.lastServerInfoMessage?.features?.agentIdleCompactionPause !== true) {
+      throw new Error("Update the host to pause idle compaction.");
+    }
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"agent.idle_compaction.set_paused.response">(
+        {
+          message: { type: "agent.idle_compaction.set_paused.request", agentId, paused },
+        },
+      );
+    if (payload.error !== null) throw new Error(payload.error);
+    return payload.paused;
+  }
+
   // PATCH(deferred-provider-switch): `target: null` clears it. Results come per agent, in order.
   async setDeferredProviderSwitch(
     agentIds: string[],

@@ -2741,6 +2741,7 @@ export class VoiceAssistantWebSocketServer {
         agentForkInFlight: true, // PATCH(native-fork)
         agentSteerOnly: true, // PATCH(steer-only)
         agentMove: true, // PATCH(agent-move)
+        agentIdleCompactionPause: true, // PATCH(idle-compaction-pause)
         agentDeferredProviderSwitch: true, // PATCH(deferred-provider-switch)
         agentMarkUnread: true, // PATCH(agent-mark-unread)
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.

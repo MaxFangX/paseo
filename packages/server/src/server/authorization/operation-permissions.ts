@@ -30,6 +30,7 @@ const INBOUND_PERMISSION = {
   "agent.fork_native.request": "workspace.write", // PATCH(native-fork)
   "agent.steer_only.request": ["workspace.write", "hub.execute"], // PATCH(steer-only)
   "agent.move.request": "workspace.write", // PATCH(agent-move)
+  "agent.idle_compaction.set_paused.request": "workspace.write", // PATCH(idle-compaction-pause)
   "agent.provider.set_deferred_switch.request": "workspace.write", // PATCH(deferred-provider-switch)
   "agent.mark_unread.request": "workspace.write", // PATCH(agent-mark-unread)
   "agent.provider_subagents.list.request": "workspace.read",
@@ -300,6 +301,7 @@ const OUTBOUND_PERMISSION = {
   "agent.fork_native.response": "workspace.write", // PATCH(native-fork)
   "agent.steer_only.response": ["workspace.write", "hub.execute"], // PATCH(steer-only)
   "agent.move.response": "workspace.write", // PATCH(agent-move)
+  "agent.idle_compaction.set_paused.response": "workspace.write", // PATCH(idle-compaction-pause)
   "agent.provider.set_deferred_switch.response": "workspace.write", // PATCH(deferred-provider-switch)
   "agent.mark_unread.response": "workspace.write", // PATCH(agent-mark-unread)
   "agent.provider_subagents.list.response": "workspace.read",
