@@ -797,6 +797,7 @@ export interface CreateAgentRequestOptions extends AgentConfigOverrides {
   cwd?: string;
   env?: CreateAgentRequestMessage["env"];
   workspaceId?: string;
+  explicitCwd?: CreateAgentRequestMessage["explicitCwd"]; // PATCH(run-cwd)
   callerAgentId?: string;
   initialPrompt?: string;
   idempotencyKey?: string;
@@ -831,7 +832,14 @@ export interface CreateWorkspaceRequestOptions {
   workspaceId?: string;
   agent?: Omit<
     CreateAgentRequestOptions,
-    "workspaceId" | "onEvent" | "worktree" | "git" | "worktreeName" | "idempotencyKey" | "requestId"
+    | "workspaceId"
+    | "explicitCwd" // PATCH(run-cwd)
+    | "onEvent"
+    | "worktree"
+    | "git"
+    | "worktreeName"
+    | "idempotencyKey"
+    | "requestId"
   >;
   onEvent?: (snapshot: CreationSnapshot) => void;
   firstAgentContext?: WorkspaceCreateRequest["firstAgentContext"];
@@ -4235,6 +4243,7 @@ export class DaemonClientCore {
       config,
       ...(options.env ? { env: options.env } : {}),
       ...(options.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
+      ...(options.explicitCwd !== undefined ? { explicitCwd: options.explicitCwd } : {}), // PATCH(run-cwd)
       ...(options.callerAgentId !== undefined ? { callerAgentId: options.callerAgentId } : {}),
       ...(options.initialPrompt ? { initialPrompt: options.initialPrompt } : {}),
       idempotencyKey: options.idempotencyKey,
@@ -9519,6 +9528,7 @@ function resolveAgentConfig(options: CreateAgentRequestOptions): AgentSessionCon
     background: _background,
     env: _env,
     workspaceId: _workspaceId,
+    explicitCwd: _explicitCwd, // PATCH(run-cwd)
     initialPrompt: _initialPrompt,
     images: _images,
     git: _git,

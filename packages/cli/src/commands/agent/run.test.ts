@@ -1,8 +1,10 @@
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-client";
 import { resolveCallerAgentId as resolveRunCallerAgentId } from "../../utils/caller-agent.js";
 import {
   resolveExistingRunWorkspace,
+  runAgent,
   runRunCommand,
   waitsForFinish,
   type AgentRunOptions,
@@ -99,6 +101,85 @@ describe("existing run workspace resolution", () => {
         message: "Workspace not found: missing",
       },
     );
+  });
+});
+
+// PATCH(run-cwd)
+describe("creating an agent in an existing workspace", () => {
+  const workspace = "ws-existing";
+  const workspaceDirectory = "/workspace/existing";
+  const cwd = "../other-directory";
+  const absoluteCwd = resolve(cwd);
+
+  beforeEach(() => {
+    vi.stubEnv("PASEO_AGENT_ID", undefined);
+    vi.stubEnv("PASEO_WORKSPACE_ID", undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  async function runInWorkspace(options: Partial<AgentRunOptions>, actualCwd: string) {
+    const createAgent = vi.fn().mockResolvedValue({
+      id: "agent-1",
+      provider: "codex",
+      status: "running",
+      cwd: actualCwd,
+      title: null,
+    });
+    const client = {
+      createAgent,
+      fetchWorkspaces: vi.fn().mockResolvedValue({
+        entries: [{ id: workspace, workspaceDirectory }],
+        pageInfo: { nextCursor: null },
+      }),
+      waitForFinish: vi.fn().mockResolvedValue({ status: "idle", lastMessage: "{}" }),
+      fetchAgent: vi.fn(),
+      fetchAgentTimeline: vi.fn(),
+      createWorkspace: vi.fn(),
+      sendMessage: vi.fn(),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+    const result = await runAgent(
+      "do something",
+      { daemonTarget, provider: "codex", wait: false, ...options },
+      async () => client,
+    );
+    expect(client.createWorkspace).not.toHaveBeenCalled();
+    expect(createAgent).toHaveBeenCalledOnce();
+    return { request: createAgent.mock.calls[0][0], result };
+  }
+
+  it("sends the absolute --cwd with an explicitly selected workspace", async () => {
+    const { request } = await runInWorkspace({ workspace, cwd }, absoluteCwd);
+    expect(request).toMatchObject({ workspaceId: workspace, cwd: absoluteCwd, explicitCwd: true });
+  });
+
+  it("defaults to the explicitly selected workspace's directory", async () => {
+    const { request } = await runInWorkspace({ workspace }, workspaceDirectory);
+    expect(request).toMatchObject({ workspaceId: workspace, cwd: workspaceDirectory });
+    expect(request.explicitCwd).toBeUndefined();
+  });
+
+  it("sends the absolute --cwd with the ambient workspace for structured runs", async () => {
+    vi.stubEnv("PASEO_WORKSPACE_ID", workspace);
+    const { request } = await runInWorkspace(
+      { cwd, wait: true, outputSchema: '{"type":"object"}' },
+      absoluteCwd,
+    );
+    expect(request).toMatchObject({ workspaceId: workspace, cwd: absoluteCwd, explicitCwd: true });
+  });
+
+  it("warns once when the host keeps the workspace directory", async () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = await runInWorkspace({ workspace, cwd }, workspaceDirectory);
+    const warnings = stderr.mock.calls.filter(([message]) =>
+      String(message).startsWith("Warning:"),
+    );
+    expect(warnings).toEqual([[expect.stringContaining("Update the Paseo host")]]);
+    expect(result.data.cwd).toBe(workspaceDirectory);
   });
 });
 

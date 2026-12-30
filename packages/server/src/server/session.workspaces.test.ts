@@ -1269,7 +1269,65 @@ test("create_agent_request launches from an exact subdirectory in a created work
   }
 });
 
-test("create_agent_request does not title an existing workspace from the agent prompt", async () => {
+// PATCH(run-cwd): exercise both creation RPCs alongside the existing workspace naming check.
+const existingWorkspaceCreationCases = [
+  { scenario: "defaults to the workspace directory", expectedDirectory: "repo" },
+  {
+    scenario: "honors an outside cwd over the legacy RPC",
+    explicitCwd: true,
+    expectedDirectory: "other",
+  },
+  {
+    scenario: "honors an outside cwd over the modern RPC",
+    explicitCwd: true,
+    modern: true,
+    expectedDirectory: "other",
+  },
+  {
+    scenario: "rejects a missing directory",
+    explicitCwd: true,
+    directory: "missing",
+    error: "Working directory does not exist or is not a directory",
+  },
+  {
+    scenario: "rejects a file",
+    explicitCwd: true,
+    directory: "file",
+    error: "Working directory does not exist or is not a directory",
+  },
+  {
+    scenario: "rejects a relative directory",
+    explicitCwd: true,
+    relative: true,
+    error: "Explicit working directory must be absolute",
+  },
+  {
+    scenario: "rejects an archived workspace",
+    explicitCwd: true,
+    archived: true,
+    directory: "missing",
+    error: "Workspace ws-existing not found",
+  },
+  {
+    scenario: "rejects an unknown workspace",
+    explicitCwd: true,
+    workspaceId: "ws-unknown",
+    directory: "missing",
+    error: "Workspace ws-unknown not found",
+  },
+];
+
+test.each(existingWorkspaceCreationCases)("agent creation $scenario", async (testCase) => {
+  const {
+    archived,
+    directory = "other",
+    error,
+    expectedDirectory = directory,
+    explicitCwd,
+    modern,
+    relative,
+    workspaceId = "ws-existing",
+  } = testCase;
   vi.useFakeTimers();
   const workdir = mkdtempSync(path.join(tmpdir(), "paseo-create-agent-existing-title-"));
   const errors: string[] = [];
@@ -1284,6 +1342,8 @@ test("create_agent_request does not title an existing workspace from the agent p
   try {
     const cwd = path.join(workdir, "repo");
     mkdirSync(cwd, { recursive: true });
+    mkdirSync(path.join(workdir, "other"));
+    writeFileSync(path.join(workdir, "file"), "");
 
     const projectRegistry = new FileBackedProjectRegistry(
       path.join(workdir, "projects.json"),
@@ -1312,12 +1372,14 @@ test("create_agent_request does not title an existing workspace from the agent p
         kind: "local_checkout",
         displayName: "repo",
         title: null,
+        archivedAt: archived ? "2026-05-07T01:00:00.000Z" : null,
         createdAt: "2026-05-07T00:00:00.000Z",
         updatedAt: "2026-05-07T00:00:00.000Z",
       }),
     );
 
     let generateCalls = 0;
+    const emitted: SessionOutboundMessage[] = [];
     const session = asTestSession(
       new Session({
         workspaceRuntimeStore: createWorkspaceRuntimeStore(),
@@ -1327,7 +1389,7 @@ test("create_agent_request does not title an existing workspace from the agent p
         clientId: "test-client",
         permissions: OWNER_PERMISSIONS,
         appVersion: null,
-        onMessage: vi.fn(),
+        onMessage: (message) => emitted.push(message),
         logger: asSessionLogger(logger),
         downloadTokenStore: asDownloadTokenStore(),
         pushNotifications: asPushNotifications(),
@@ -1371,17 +1433,29 @@ test("create_agent_request does not title an existing workspace from the agent p
     );
 
     await session.handleMessage({
-      type: "create_agent_request",
+      type: modern ? "agent.create.request" : "create_agent_request",
       requestId: "req-create-existing-title",
-      workspaceId: "ws-existing",
-      config: { provider: "codex", cwd },
+      workspaceId,
+      ...(explicitCwd ? { explicitCwd } : {}),
+      config: { provider: "codex", cwd: relative ? directory : path.join(workdir, directory) },
       initialPrompt: "Fix login bug\nwith better validation",
       attachments: [],
     });
     await vi.runAllTimersAsync();
 
     const [createdAgent] = agentManager.listAgents();
-    expect(createdAgent?.workspaceId).toBe("ws-existing");
+    if (error) {
+      expect(createdAgent).toBeUndefined();
+      expect(findByType(emitted, "status")?.payload).toMatchObject({
+        status: "agent_create_failed",
+        error: expect.stringContaining(error),
+      });
+    } else {
+      const placement = { workspaceId, cwd: path.join(workdir, expectedDirectory) };
+      expect(createdAgent).toMatchObject(placement);
+      const response = modern ? "agent.create.response" : "status";
+      expect(findByType(emitted, response)?.payload).toMatchObject({ agent: placement });
+    }
     expect(generateCalls).toBe(0);
     await expect(workspaceRegistry.get("ws-existing")).resolves.toMatchObject({
       title: null,
@@ -1395,7 +1469,7 @@ test("create_agent_request does not title an existing workspace from the agent p
   }
   // Also catch writes that teardown would otherwise abandon after deleting their directory.
   await agentManager.flush();
-  expect(errors).toEqual([]);
+  expect(errors).toEqual(error ? [expect.stringContaining("Failed to create agent")] : []);
 });
 
 test("create_agent_request does not publish the pre-prompt snapshot after the prompt starts", async () => {

@@ -2149,6 +2149,7 @@ export const CreateAgentRequestMessageSchema = z.object({
   config: AgentSessionConfigSchema,
   env: z.record(z.string(), z.string()).optional(),
   workspaceId: z.string().optional(),
+  explicitCwd: z.boolean().optional(), // PATCH(run-cwd): use config.cwd for an existing workspace.
   // Optional caller context lets managed CLI invocations use the same daemon-owned
   // workspace and parentage policy as agent-scoped MCP creation.
   callerAgentId: z.string().optional(),
@@ -2189,6 +2190,7 @@ export const WorkspaceInitialAgentSchema = AgentCreateRequestSchema.omit({
   idempotencyKey: true,
   subscribe: true,
   workspaceId: true,
+  explicitCwd: true, // PATCH(run-cwd): only applies to existing workspaces.
   worktree: true,
   worktreeName: true,
   git: true,

@@ -71,7 +71,11 @@ export function addRunOptions(cmd: Command): Command {
         collectMultiple,
         [],
       )
-      .option("--cwd <path>", "Working directory (default: current)")
+      // PATCH(run-cwd)
+      .option(
+        "--cwd <path>",
+        "Working directory (defaults to the selected workspace's directory, or the current directory)",
+      )
       .option(
         "--env <key=value>",
         "Set environment variable(s) for the agent process (can be used multiple times)",
@@ -274,6 +278,19 @@ async function fetchStructuredOutput(
 }
 
 type ConnectedDaemonClient = Awaited<ReturnType<typeof connectToDaemon>>;
+
+// PATCH(run-cwd)
+type RunDaemonClient = Pick<
+  ConnectedDaemonClient,
+  | "close"
+  | "createAgent"
+  | "createWorkspace"
+  | "fetchAgent"
+  | "fetchAgentTimeline"
+  | "fetchWorkspaces"
+  | "sendMessage"
+  | "waitForFinish"
+>;
 
 export interface StructuredResponseTimelineClient {
   fetchAgentTimeline: ConnectedDaemonClient["fetchAgentTimeline"];
@@ -504,12 +521,12 @@ function parseKeyValueFlags(
   return labels;
 }
 
-// A workspace is the explicit home of a run: it owns the directory the agent
-// runs in. The CLI resolves one before creating any agent, so no run leans on
-// createAgent's legacy cwd->workspace fallback.
+// PATCH(run-cwd): a workspace owns the agent and supplies its default directory.
+// The CLI selects a workspace before creating an agent.
 interface RunWorkspace {
   id?: string;
   cwd: string;
+  explicitCwd?: true; // PATCH(run-cwd)
 }
 
 export interface RunWorkspaceLookupClient {
@@ -522,6 +539,7 @@ export interface RunWorkspaceLookupClient {
 export async function resolveExistingRunWorkspace(
   client: RunWorkspaceLookupClient,
   workspaceId: string,
+  cwd?: string, // PATCH(run-cwd)
 ): Promise<RunWorkspace> {
   const result = await client.fetchWorkspaces({
     filter: { query: workspaceId },
@@ -529,6 +547,9 @@ export async function resolveExistingRunWorkspace(
   });
   const workspace = result.entries.find((entry) => entry.id === workspaceId);
   if (workspace) {
+    if (cwd !== undefined) {
+      return { id: workspace.id, cwd: resolve(cwd), explicitCwd: true }; // PATCH(run-cwd)
+    }
     return { id: workspace.id, cwd: workspace.workspaceDirectory };
   }
 
@@ -538,14 +559,14 @@ export async function resolveExistingRunWorkspace(
   } satisfies CommandError;
 }
 
-// Workspace policy for `paseo run`. Precedence:
-//   1. --workspace <id>            -> run in that existing workspace
+// Workspace policy for `paseo run`. Precedence (PATCH(run-cwd)):
+//   1. --workspace <id>            -> use that workspace's directory unless --cwd is given
 //   2. caller agent                -> daemon resolves the caller's workspace
-//   3. $PASEO_WORKSPACE_ID         -> exported by workspace terminals
+//   3. $PASEO_WORKSPACE_ID         -> use the terminal's workspace directory unless --cwd is given
 //   4. --new-workspace <kind>      -> mint a new workspace explicitly
 //   5. bare run                    -> mint a new local-backed workspace for cwd
 async function resolveRunWorkspace(
-  client: ConnectedDaemonClient,
+  client: RunDaemonClient,
   options: AgentRunOptions,
   cwd: string,
   callerAgentId: string | undefined,
@@ -554,7 +575,7 @@ async function resolveRunWorkspace(
   const explicit = newWorkspace ? undefined : options.workspace?.trim();
   if (explicit) {
     console.error(`Using workspace ${explicit}`);
-    return resolveExistingRunWorkspace(client, explicit);
+    return resolveExistingRunWorkspace(client, explicit, options.cwd); // PATCH(run-cwd)
   }
 
   if (!newWorkspace && callerAgentId) {
@@ -564,7 +585,7 @@ async function resolveRunWorkspace(
   const ambientWorkspaceId = newWorkspace ? undefined : process.env.PASEO_WORKSPACE_ID?.trim();
   if (ambientWorkspaceId) {
     console.error(`Using workspace ${ambientWorkspaceId}`);
-    return resolveExistingRunWorkspace(client, ambientWorkspaceId);
+    return resolveExistingRunWorkspace(client, ambientWorkspaceId, options.cwd); // PATCH(run-cwd)
   }
 
   // TODO: thread the run `prompt` as firstAgentContext so workspace-level
@@ -592,10 +613,31 @@ async function resolveRunWorkspace(
   return { id: result.workspace.id, cwd: result.workspace.workspaceDirectory ?? cwd };
 }
 
+// PATCH(run-cwd)
+// COMPAT(explicitCwd): added in fork v0.21.6, remove after 2027-06-30 once the daemon floor honors it.
+function warnIfRunCwdDiffers(workspace: RunWorkspace, agentCwd: string): void {
+  if (workspace.explicitCwd && agentCwd !== workspace.cwd) {
+    console.error(
+      `Warning: Agent started in ${JSON.stringify(agentCwd)}. Requested --cwd was ${JSON.stringify(workspace.cwd)}. Update the Paseo host for --cwd support in existing workspaces.`,
+    );
+  }
+}
+
 export async function runRunCommand(
   prompt: string,
   options: AgentRunOptions,
   _command: Command,
+): Promise<SingleResult<AgentRunResult>> {
+  return runAgent(prompt, options); // PATCH(run-cwd)
+}
+
+// PATCH(run-cwd): allow command tests to supply a daemon client.
+export async function runAgent(
+  prompt: string,
+  options: AgentRunOptions,
+  connect: (
+    options: Parameters<typeof connectToDaemon>[0],
+  ) => Promise<RunDaemonClient> = connectToDaemon,
 ): Promise<SingleResult<AgentRunResult>> {
   const outputSchema = options.outputSchema ? loadOutputSchema(options.outputSchema) : undefined;
 
@@ -605,7 +647,7 @@ export async function runRunCommand(
   const resolvedProviderModel = resolveProviderAndModel(options);
   const resolvedTitle = options.title ?? options.name;
 
-  const client = await connectToDaemon({ target: options.daemonTarget });
+  const client = await connect({ target: options.daemonTarget }); // PATCH(run-cwd)
 
   try {
     // Resolve working directory
@@ -641,6 +683,7 @@ export async function runRunCommand(
             provider: resolvedProviderModel.provider,
             cwd: runCwd,
             workspaceId,
+            explicitCwd: workspace.explicitCwd, // PATCH(run-cwd)
             callerAgentId,
             title: resolvedTitle,
             modeId: options.mode,
@@ -652,6 +695,7 @@ export async function runRunCommand(
             env: requestEnv,
             labels: Object.keys(labels).length > 0 ? labels : undefined,
           });
+          warnIfRunCwdDiffers(workspace, structuredAgent.cwd); // PATCH(run-cwd)
         } else {
           await client.sendMessage(structuredAgent.id, structuredPrompt);
         }
@@ -712,6 +756,7 @@ export async function runRunCommand(
       provider: resolvedProviderModel.provider,
       cwd: runCwd,
       workspaceId,
+      explicitCwd: workspace.explicitCwd, // PATCH(run-cwd)
       callerAgentId,
       title: resolvedTitle,
       modeId: options.mode,
@@ -722,6 +767,7 @@ export async function runRunCommand(
       env: requestEnv,
       labels: Object.keys(labels).length > 0 ? labels : undefined,
     });
+    warnIfRunCwdDiffers(workspace, agent.cwd); // PATCH(run-cwd)
 
     // Default run behavior is foreground: wait for completion unless --no-wait is set.
     if (waitsForFinish(options)) {

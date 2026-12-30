@@ -5590,6 +5590,13 @@ export class Session {
         if (!workspace || workspace.archivedAt) {
           throw new Error(`Workspace ${workspaceId} not found`);
         }
+        // PATCH(run-cwd): the workspace owns the agent even when it runs elsewhere.
+        if (request.explicitCwd) {
+          if (!isAbsolute(config.cwd)) {
+            throw new Error(`Explicit working directory must be absolute: ${config.cwd}`);
+          }
+          return { workspaceId, cwd: config.cwd };
+        }
         return { workspaceId, cwd: workspace.cwd };
       },
       createWorkspace: async () => ({

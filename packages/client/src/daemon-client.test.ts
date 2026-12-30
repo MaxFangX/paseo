@@ -376,6 +376,7 @@ test.each([
         modeId: "full-access",
       },
       workspaceId: "workspace",
+      explicitCwd: true, // PATCH(run-cwd)
       callerAgentId: "parent",
       env: { CREATION_CONTEXT: "preserved" },
       labels: { source: "test" },
@@ -404,6 +405,7 @@ test.each([
       type: "create_agent_request",
       config: input.config,
       workspaceId: input.workspaceId,
+      explicitCwd: true, // PATCH(run-cwd)
       callerAgentId: input.callerAgentId,
       env: input.env,
       labels: input.labels,
@@ -9431,6 +9433,7 @@ test("creation lifecycle sends the keyed agent and initial prompt as one intent"
     provider: "codex",
     cwd: "/project",
     workspaceId: "wks_0123456789abcdef",
+    explicitCwd: true, // PATCH(run-cwd)
     initialPrompt: "Start once",
     clientMessageId: "first-message",
   });
@@ -9439,6 +9442,9 @@ test("creation lifecycle sends the keyed agent and initial prompt as one intent"
   expect(request).toMatchObject({
     type: "agent.create.request",
     idempotencyKey: "draft-one",
+    config: { cwd: "/project" },
+    workspaceId: "wks_0123456789abcdef",
+    explicitCwd: true, // PATCH(run-cwd)
     initialPrompt: "Start once",
     clientMessageId: "first-message",
   });
