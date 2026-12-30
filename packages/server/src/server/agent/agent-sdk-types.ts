@@ -868,6 +868,10 @@ export interface ProviderUsageEnvironment {
 }
 
 export interface AgentSession {
+  // PATCH(model-output): the live foreground turn owns this observation.
+  readonly modelOutput?: {
+    watch(turnId: string, notify: (at: number) => void): number | null | undefined;
+  };
   /** Persist the session's current handle immediately after an interactive resume. */
   readonly persistenceUpdatedOnResume?: boolean;
   usageSession?(): AgentUsageSession | null;

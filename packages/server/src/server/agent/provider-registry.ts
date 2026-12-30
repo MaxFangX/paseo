@@ -446,6 +446,10 @@ export function wrapSessionProvider(provider: AgentProvider, inner: AgentSession
       return inner.openOptionsPatch;
     },
     usageSession: inner.usageSession?.bind(inner),
+    // PATCH(model-output): the session replaces the tracker on each turn.
+    get modelOutput() {
+      return inner.modelOutput;
+    },
     run: (prompt, options) => inner.run(prompt, options),
     startTurn: (prompt, options) => inner.startTurn(prompt, options),
     get steerActiveTurn() {

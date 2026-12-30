@@ -30,6 +30,7 @@ import {
   toAgentPersistenceHandle,
 } from "../persistence-hooks.js";
 import { lastResponseAtIso, lastTurnEndedAtIso } from "./cache-state.js"; // PATCH(cache-state)
+import { projectModelOutput } from "./model-output.js"; // PATCH(model-output)
 export type { ManagedAgent };
 
 interface ProjectionOptions {
@@ -143,6 +144,7 @@ function projectAgentStatusAndTurn(
     ? {
         turnId: agent.activeTurnId,
         startedAt: agent.activeTurnStartedAt?.toISOString() ?? null,
+        ...projectModelOutput(agent), // PATCH(model-output)
       }
     : null;
   return {

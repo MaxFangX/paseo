@@ -174,6 +174,7 @@ import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
 import { noteTurnStart } from "./quiet-turns.js"; // PATCH(quiet-compact)
+import { watchModelOutput } from "./model-output.js"; // PATCH(model-output)
 import { DeferredSteerRows, type WithdrawnSteerHost } from "./steer-delivery.js"; // PATCH(steer-delivery)
 import {
   moveReloadedSession,
@@ -820,6 +821,7 @@ interface ManagedAgentBase {
   lastUserMessageAt: Date | null;
   activeTurnId: string | null;
   activeTurnStartedAt: Date | null;
+  lastModelOutputAt?: number | null; // PATCH(model-output)
   lastUsage?: AgentUsage;
   /** Provider-owned session metrics, replaced whole on every provider update. */
   sessionMetrics?: AgentMetric[];
@@ -5736,6 +5738,10 @@ export class AgentManager {
   private openActiveTurn(agent: ActiveManagedAgent, turnId: string, startedAt: Date): void {
     agent.activeTurnId = turnId;
     agent.activeTurnStartedAt = startedAt;
+    // PATCH(model-output)
+    watchModelOutput(agent, () => {
+      if (this.agents.get(agent.id) === agent) this.emitState(agent, { persist: false });
+    });
   }
 
   private applyActiveTurnTerminal(
@@ -5749,6 +5755,7 @@ export class AgentManager {
     if (turnId && agent.activeTurnId !== turnId) return "stale";
     agent.activeTurnId = null;
     agent.activeTurnStartedAt = null;
+    agent.lastModelOutputAt = undefined; // PATCH(model-output)
     return "closed_current";
   }
 

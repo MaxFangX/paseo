@@ -125,6 +125,8 @@ import {
 } from "./codex/app-server-transport.js";
 import { codexAppServerStartup } from "./codex/app-server-startup.js";
 import { type CodexUserMessageTurnIndex, revertCodexConversation } from "./codex/rewind.js";
+// PATCH(model-output)
+import { CodexModelOutput, type ModelOutputReceipt } from "../model-output.js";
 import { forkCodexConversation } from "./codex/native-fork.js"; // PATCH(native-fork)
 import {
   type CodexHistoryRow,
@@ -3901,6 +3903,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   // in this app-server, so no other app-server can resume it and it is not reported.
   private savedThreadId: string | null = null;
   private acceptedTurnId: string | null = null;
+  modelOutput?: CodexModelOutput; // PATCH(model-output)
   private currentTurnId: string | null = null;
   private pendingForegroundTurnIdentification: {
     foregroundTurnId: string;
@@ -4170,7 +4173,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     client.setUnexpectedTerminationHandler((error) => {
       this.pendingNotifications = this.queueUnexpectedTermination(client, error);
     });
-    client.setNotificationHandler((method, params) => this.handleNotification(method, params));
+    // PATCH(model-output): a retired connection cannot report output for its replacement.
+    client.setNotificationHandler((method, params) => {
+      if (this.client === client) return this.handleNotification(method, params);
+    });
     this.registerRequestHandlers();
 
     try {
@@ -5165,6 +5171,8 @@ export class CodexAppServerAgentSession implements AgentSession {
       if (pendingStart.cancelRequested) {
         throw new AgentTurnStartCanceledError();
       }
+      // PATCH(model-output): deltas can precede the turn/start reply.
+      this.modelOutput = new CodexModelOutput(turnId, this.currentThreadId);
       const turnStartResponse = await this.client.request(
         "turn/start",
         turnStart.params,
@@ -5192,6 +5200,7 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   private recordAcceptedTurnResponse(foregroundTurnId: string, response: unknown): void {
     const responseTurnId = nonEmptyString(toObjectRecord(toObjectRecord(response)?.turn)?.id);
+    this.modelOutput?.accept(responseTurnId, this.currentTurnId); // PATCH(model-output)
     if (
       responseTurnId &&
       this.activeForegroundTurnId === foregroundTurnId &&
@@ -6771,13 +6780,15 @@ export class CodexAppServerAgentSession implements AgentSession {
   private pendingNotifications: Promise<void> = Promise.resolve();
 
   private handleNotification(method: string, params: unknown): Promise<void> {
+    // PATCH(model-output): keep queued notifications with the turn that received them.
+    const receipt = { tracker: this.modelOutput, receivedAt: Date.now() };
     // An image must exist before its event, and completion must follow that event.
     // Transport callbacks cannot await: the session owns their ordered drain.
     const client = this.client;
     const next = this.pendingNotifications.then(() => {
       return this.closed || this.client !== client
         ? undefined
-        : this.processNotification(method, params);
+        : this.processNotification(method, params, receipt); // PATCH(model-output)
     });
     this.pendingNotifications = next.catch((error: unknown) => {
       const failure = error instanceof Error ? error : new Error(String(error));
@@ -6790,7 +6801,11 @@ export class CodexAppServerAgentSession implements AgentSession {
     return this.pendingNotifications;
   }
 
-  private async processNotification(method: string, params: unknown): Promise<void> {
+  private async processNotification(
+    method: string,
+    params: unknown,
+    receipt: ModelOutputReceipt, // PATCH(model-output)
+  ): Promise<void> {
     if (method === CODEX_MCP_STARTUP_STATUS_METHOD) {
       this.logMcpStartupStatus(params);
       return;
@@ -6827,6 +6842,14 @@ export class CodexAppServerAgentSession implements AgentSession {
       await this.dispatchSubAgentNotification(parsed, route.callId);
       return;
     }
+    // PATCH(model-output): timeline events lose the native turn ID and include synthesized text.
+    receipt.tracker?.observe({
+      method,
+      params: parsed.kind === "invalid_payload" ? undefined : notificationParams,
+      receivedAt: receipt.receivedAt,
+      foregroundId: this.activeForegroundTurnId,
+      currentTurnId: this.currentTurnId,
+    });
     // Root model output means the stream is back. Steering messages and asynchronous
     // child activity arrive independently of the root stream, so neither proves recovery.
     const startedItemType =

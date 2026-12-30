@@ -1052,6 +1052,8 @@ const AgentRuntimeInfoSchema: z.ZodType<AgentRuntimeInfo> = z.object({
 const AgentActiveTurnPayloadSchema = z.object({
   turnId: z.string(),
   startedAt: z.string().nullable(),
+  // PATCH(model-output): absent when untracked, null until the first live text delta.
+  lastModelOutputAt: z.string().nullable().optional(),
 });
 
 export const AgentBackgroundWorkSummarySchema = z.object({
