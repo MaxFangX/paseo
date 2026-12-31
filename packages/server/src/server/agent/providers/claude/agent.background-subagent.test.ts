@@ -962,6 +962,107 @@ async function createPumpedClaudeSession() {
   return { session, push, stop, startTurn, init, result };
 }
 
+// PATCH(model-output)
+test("Claude credits only live root blocks within each prompted or autonomous turn", async () => {
+  const { session, push, startTurn, init, result } = await createPumpedClaudeSession();
+  const notify = vi.fn();
+  const starts: Array<number | null | undefined> = [];
+  session.subscribe((event) => {
+    if (event.type === "turn_started") {
+      starts.push(session.modelOutput?.watch(event.turnId!, notify));
+    }
+  });
+  function frame(event: Record<string, unknown>, extra = {}) {
+    return push({
+      type: "stream_event",
+      session_id: init.session_id,
+      parent_tool_use_id: null,
+      event,
+      ...extra,
+    });
+  }
+  const message = (id: string) => frame({ type: "message_start", message: { id } });
+  const block = {
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "text", text: "" },
+  };
+  const text = {
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "text_delta", text: "Hello" },
+  };
+  vi.useFakeTimers({ toFake: ["Date"], now: 1000 });
+  try {
+    await startTurn("hello");
+    expect(starts).toEqual([null]);
+    await frame(block);
+    await frame(
+      { type: "message_start", message: { id: "wrong" } },
+      { user_message_uuid: "previous" },
+    );
+    await frame(block);
+    await frame(
+      { type: "message_start", message: { id: "rescue" } },
+      { resume_reason: "interrupted_turn" },
+    );
+    await frame(block);
+    await message("first");
+    await frame(block, { parent_tool_use_id: "task" });
+    await frame(block, { isReplay: true });
+    await frame(text);
+    expect(notify).not.toHaveBeenCalled();
+    await frame(block);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(1000);
+    vi.setSystemTime(1100);
+    await frame(text);
+    vi.setSystemTime(1200);
+    await frame({ ...text, delta: { type: "thinking_delta", thinking: "Plan" } });
+    vi.setSystemTime(1300);
+    await frame({ ...text, delta: { type: "input_json_delta", partial_json: "{}" } });
+    vi.setSystemTime(1400);
+    await frame({ ...text, delta: { type: "signature_delta", signature: "signature" } });
+    await frame(text, { parent_tool_use_id: "child" });
+    await frame({ type: "content_block_stop", index: 0 });
+    await frame(text);
+    expect(notify.mock.calls).toEqual([[1000], [1100], [1200], [1300], [1400]]);
+    await push(result);
+
+    notify.mockClear();
+    await push(init);
+    expect(starts).toEqual([null, null]);
+    await frame(text);
+    await message("first");
+    await frame(block);
+    await message("wake");
+    await frame({ ...block, message_id: "first" });
+    await frame(text);
+    expect(notify).not.toHaveBeenCalled();
+    vi.setSystemTime(2000);
+    await frame(block);
+    await frame({ ...text, message_id: "first" });
+    await frame(text, { message_id: "first" });
+    await frame(text, { session_id: "another-session" });
+    await frame(text, { user_message_uuid: "previous" });
+    expect(notify).toHaveBeenCalledExactlyOnceWith(2000);
+    vi.setSystemTime(2100);
+    await frame(text);
+    expect(notify).toHaveBeenLastCalledWith(2100);
+    await push(result);
+    await frame(text);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    await startTurn("again");
+    expect(starts).toEqual([null, null, null]);
+    await frame(text);
+    expect(notify).toHaveBeenCalledTimes(2);
+    await push(result);
+  } finally {
+    vi.useRealTimers();
+    await session.close();
+  }
+});
+
 test("Claude delivers an autonomous reply after listing commands without a prompt", async () => {
   const { session, push, init, result } = await createPumpedClaudeSession();
   const events: AgentStreamEvent[] = [];

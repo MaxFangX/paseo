@@ -69,6 +69,7 @@ import { expandTilde } from "../../../../utils/path.js";
 import { parsePartialJsonObject } from "./partial-json.js";
 import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-history.js";
 import { detachString } from "./detach-string.js"; // PATCH(stream-text-retention)
+import { ClaudeModelOutput } from "./model-output.js"; // PATCH(model-output)
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
@@ -2774,6 +2775,9 @@ class ClaudeAgentSession implements AgentSession {
    */
   private notificationTurnId: string | null = null;
   private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
+  // PATCH(model-output)
+  modelOutput?: ClaudeModelOutput;
+  private readonly seenOutputMessages = new Set<string>();
   private readonly timelineAssembler = new TimelineAssembler();
   private readonly taskState = new ClaudeTaskState();
   private readonly taskProtocolSource = new ClaudeTaskProtocolSource({
@@ -3040,6 +3044,8 @@ class ClaudeAgentSession implements AgentSession {
     this.rememberRewindUserAnchor(sdkUserMessageId);
     const turnId = this.createTurnId("foreground");
     this.activeForegroundTurnId = turnId;
+    // PATCH(model-output)
+    this.modelOutput = new ClaudeModelOutput(turnId, this.seenOutputMessages, sdkUserMessageId);
     this.notificationTurnId = null;
     this.foregroundHasVisibleActivity = false;
     this.activeTurnHasAssistantText = false;
@@ -5250,13 +5256,17 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
-  private startAutonomousTurn(): void {
+  private startAutonomousTurn(init: SDKMessage): void {
+    // PATCH(model-output)
     if (this.autonomousTurn) {
       return;
     }
     this.autonomousTurn = {
       id: this.notificationTurnId ?? this.createTurnId("autonomous"),
     };
+    // PATCH(model-output)
+    this.modelOutput = new ClaudeModelOutput(this.autonomousTurn.id, this.seenOutputMessages);
+    this.modelOutput.observe(init);
     this.notificationTurnId = null;
     this.activeForegroundQuery = this.query;
     this.activeForegroundInput = this.input;
@@ -5381,6 +5391,15 @@ class ClaudeAgentSession implements AgentSession {
     };
     const handlePumpedMessage = async (message: SDKMessage): Promise<boolean> => {
       if (!this.ownsQuery(activeQuery)) return true;
+      // PATCH(model-output): take the receipt before any await or timeline translation.
+      const turnId = this.activeForegroundTurnId ?? this.autonomousTurn?.id;
+      if (
+        turnId &&
+        this.modelOutput?.turnId === turnId &&
+        this.activeForegroundQuery === activeQuery
+      ) {
+        this.modelOutput.observe(message);
+      }
       this.processingSdkMessages++;
       try {
         const backgroundWork = this.runtimeSafety.observe(message);
@@ -5563,7 +5582,7 @@ class ClaudeAgentSession implements AgentSession {
 
     const isForeground = Boolean(this.activeForegroundTurnId);
     if (this.opensAutonomousTurn(message)) {
-      this.startAutonomousTurn();
+      this.startAutonomousTurn(message); // PATCH(model-output)
     }
     if (!isForeground && !this.autonomousTurn && message.type === "result") {
       return;
@@ -6911,6 +6930,10 @@ class ClaudeAgentSession implements AgentSession {
   ): Promise<PersistedTimelineEntry[]> {
     const timeline: PersistedTimelineEntry[] = [];
     for await (const entry of entries) {
+      // PATCH(model-output): a resumed query cannot claim an earlier assistant message.
+      if (entry.type === "assistant" && typeof entry.message?.id === "string") {
+        this.seenOutputMessages.add(detachString(entry.message.id));
+      }
       await this.ingestPersistedHistoryEntry(entry, timeline, replay, providerSubagentEvents);
     }
     return timeline;

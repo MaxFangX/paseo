@@ -1,5 +1,5 @@
 // PATCH(model-output)
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
@@ -12,6 +12,9 @@ import { AgentManager } from "./agent-manager.js";
 import { toAgentPayload, toStoredAgentRecord } from "./agent-projections.js";
 import { CodexModelOutput } from "./model-output.js";
 import { wrapSessionProvider } from "./provider-registry.js";
+import { ClaudeAgentClient } from "./providers/claude/agent.js";
+import { claudeProjectDirSync } from "./providers/claude/project-dir.js";
+import type { ClaudeQueryFactory } from "./providers/claude/query.js";
 import { CodexAppServerAgentSession } from "./providers/codex-app-server-agent.js";
 import {
   createFakeCodexAppServer,
@@ -262,6 +265,108 @@ test("only explicit live root deltas count, even when a completed item produces 
   expect(snapshot()?.lastModelOutputAt).toBeNull();
   server.completeTurn();
   await Array.fromAsync(stream);
+});
+
+// PATCH(model-output)
+test("a delegated Claude snapshot ignores a resumed transcript and tracks live output", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "claude-output-"));
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+  const sessionId = "resumed";
+  const project = claudeProjectDirSync(cwd, { configDir: cwd });
+  await mkdir(project, { recursive: true });
+  await writeFile(
+    join(project, sessionId + ".jsonl"),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "previous",
+      message: { id: "old", content: [{ type: "text", text: "History" }] },
+    }) + "\n",
+  );
+
+  const replayed = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const received = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const logger = createTestLogger();
+  const claude = new ClaudeAgentClient({
+    logger,
+    resolveBinary: async () => "/test/claude",
+    resolveVersion: async () => "2.1.292",
+    queryFactory: ({ prompt }) => {
+      const root = { type: "stream_event", session_id: sessionId, parent_tool_use_id: null };
+      const block = {
+        ...root,
+        event: {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        },
+      };
+      const messages = (async function* () {
+        if (typeof prompt === "string") throw new Error("Expected streaming input");
+        for await (const input of prompt) {
+          yield {
+            type: "system",
+            subtype: "init",
+            session_id: sessionId,
+            permissionMode: "default",
+          };
+          yield { ...root, event: { type: "message_start", message: { id: "old" } } };
+          yield block;
+          replayed.resolve();
+          await ready.promise;
+          yield {
+            ...root,
+            user_message_uuid: input.uuid,
+            event: { type: "message_start", message: { id: "live" } },
+          };
+          yield block;
+          received.resolve();
+          await finish.promise;
+          yield { type: "result", subtype: "success", total_cost_usd: 0 };
+        }
+      })();
+      return Object.assign(messages, {
+        close: () => {
+          ready.resolve();
+          finish.resolve();
+        },
+        supportedCommands: async () => [],
+        interrupt: async () => {},
+      }) as ReturnType<ClaudeQueryFactory>;
+    },
+  });
+  const client = createTestAgentClient("claude");
+  client.createSession = async (config) =>
+    wrapSessionProvider(
+      "claude",
+      await claude.resumeSession({ provider: "claude", sessionId }, config, {
+        env: { CLAUDE_CONFIG_DIR: cwd },
+      }),
+    );
+  const manager = new AgentManager({ clients: { claude: client }, logger });
+  const { id, session } = await manager.createAgent({ provider: "claude", cwd }, undefined, {
+    workspaceId: undefined,
+    labels: { [PARENT_AGENT_ID_LABEL]: "parent" },
+  });
+  onTestFinished(() => manager.closeAgent(id));
+  if (!session) throw new Error("Missing Claude session");
+  const snapshot = () => AgentSnapshotPayloadSchema.parse(toAgentPayload(manager.getAgent(id)!));
+  const stream = manager.streamAgent(id, "Go");
+  expect((await stream.next()).value).toMatchObject({ type: "turn_started" });
+  await replayed.promise;
+  const replay = await Array.fromAsync(session.streamHistory());
+  expect(replay).toContainEqual(
+    expect.objectContaining({ item: expect.objectContaining({ text: "History" }) }),
+  );
+  expect(snapshot().labels[PARENT_AGENT_ID_LABEL]).toBe("parent");
+  expect(snapshot().activeTurn?.lastModelOutputAt).toBeNull();
+  ready.resolve();
+  await received.promise;
+  expect(snapshot().activeTurn?.lastModelOutputAt).toEqual(expect.stringMatching(/Z$/));
+  finish.resolve();
+  await Array.fromAsync(stream);
+  expect(snapshot().activeTurn).toBeNull();
 });
 
 // PATCH(model-output)
