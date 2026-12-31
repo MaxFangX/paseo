@@ -40,7 +40,7 @@ function isProviderRegistered(
 
 /**
  * Attach AgentStorage persistence to an AgentManager instance so every
- * agent_state snapshot is flushed to disk.
+ * ordinary agent_state snapshot is flushed to disk.
  */
 export function attachAgentStoragePersistence(
   logger: LoggerLike,
@@ -49,7 +49,8 @@ export function attachAgentStoragePersistence(
 ): () => void {
   const log = getLogger(logger);
   const unsubscribe = agentManager.subscribe((event) => {
-    if (event.type !== "agent_state") {
+    if (event.type !== "agent_state" || event.modelOutputTick) {
+      // PATCH(model-output)
       return;
     }
     if (event.agent.lifecycle === "closed") {

@@ -6,6 +6,7 @@ import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { AgentSnapshotPayloadSchema } from "@getpaseo/protocol/messages";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { createTestLogger } from "../../test-utils/test-logger.js";
+import { attachAgentStoragePersistence } from "../persistence-hooks.js";
 import { createTestAgentClient } from "../test-utils/fake-agent-client.js";
 import { AgentManager } from "./agent-manager.js";
 import { toAgentPayload, toStoredAgentRecord } from "./agent-projections.js";
@@ -84,6 +85,42 @@ async function fixture(handlers: Parameters<typeof createFakeCodexAppServer>[0] 
   const stream = await start(turnId);
   return { manager, id, session, server, stream, start, snapshot, send };
 }
+
+// PATCH(model-output)
+test("only model output ticks bypass the storage subscriber", async () => {
+  const { manager, id, session, send, server, stream } = await fixture();
+  await vi.advanceTimersByTimeAsync(0);
+  const applySnapshot = vi.fn(async () => {});
+  const detach = attachAgentStoragePersistence(createTestLogger(), manager, { applySnapshot });
+  applySnapshot.mockClear();
+  manager.notifyAgentState(id);
+  expect(applySnapshot).toHaveBeenCalledTimes(1);
+  await manager.setTitle(id, "Working"); // Ordinary persist: false event.
+  expect(applySnapshot).toHaveBeenCalledTimes(2);
+
+  const output = waitForNextEvent(session, "timeline", ({ item }) => item.type === "reasoning");
+  send(reasoning, { threadId, turnId, itemId: "thought", delta: "Plan" });
+  await output;
+  applySnapshot.mockClear();
+  const states = vi.fn();
+  const unsubscribe = manager.subscribe(
+    (event) => {
+      if (event.type === "agent_state") states(event.agent);
+    },
+    { agentId: id, replayState: false },
+  );
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(states).toHaveBeenCalledTimes(1);
+  expect(states.mock.calls[0][0]).not.toHaveProperty("modelOutputTick");
+  expect(applySnapshot).not.toHaveBeenCalled();
+  const agent = manager.getAgent(id)!;
+  expect(toAgentPayload(agent)).not.toHaveProperty("modelOutputTick");
+  expect(toStoredAgentRecord(agent)).not.toHaveProperty("modelOutputTick");
+  unsubscribe();
+  detach();
+  server.completeTurn();
+  await Array.fromAsync(stream);
+});
 
 test("resubscription retains output through a long tool and history replay", async () => {
   const { manager, id, session, server, stream, start, snapshot, send } = await fixture();

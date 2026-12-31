@@ -465,7 +465,7 @@ export type UsageObservedListener = (
 ) => void;
 
 export type AgentManagerEvent =
-  | { type: "agent_state"; agent: ManagedAgent }
+  | { type: "agent_state"; agent: ManagedAgent; modelOutputTick?: true } // PATCH(model-output)
   | { type: "agent_removed"; agentId: string; workspaceId?: string; internal: boolean }
   | { type: "provider_subagent"; event: ProviderSubagentStoreEvent }
   | {
@@ -5740,7 +5740,8 @@ export class AgentManager {
     agent.activeTurnStartedAt = startedAt;
     // PATCH(model-output)
     watchModelOutput(agent, () => {
-      if (this.agents.get(agent.id) === agent) this.emitState(agent, { persist: false });
+      if (this.agents.get(agent.id) !== agent || agent.lifecycle !== "running") return;
+      this.dispatch({ type: "agent_state", agent: { ...agent }, modelOutputTick: true });
     });
   }
 
