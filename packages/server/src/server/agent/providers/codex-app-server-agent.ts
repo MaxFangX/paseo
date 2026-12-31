@@ -5200,7 +5200,10 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   private recordAcceptedTurnResponse(foregroundTurnId: string, response: unknown): void {
     const responseTurnId = nonEmptyString(toObjectRecord(toObjectRecord(response)?.turn)?.id);
-    this.modelOutput?.accept(responseTurnId, this.currentTurnId); // PATCH(model-output)
+    // PATCH(model-output): a wake-up can replace the tracker before a late reply.
+    if (this.modelOutput?.turnId === foregroundTurnId) {
+      this.modelOutput.accept(responseTurnId, this.currentTurnId);
+    }
     if (
       responseTurnId &&
       this.activeForegroundTurnId === foregroundTurnId &&
@@ -6843,7 +6846,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       return;
     }
     // PATCH(model-output): timeline events lose the native turn ID and include synthesized text.
-    receipt.tracker?.observe({
+    // A wake-up and its first delta can arrive in one drain before the tracker exists.
+    const tracker = this.activeForegroundTurnId ? receipt.tracker : this.modelOutput;
+    tracker?.observe({
       method,
       params: parsed.kind === "invalid_payload" ? undefined : notificationParams,
       receivedAt: receipt.receivedAt,
@@ -7578,6 +7583,17 @@ export class CodexAppServerAgentSession implements AgentSession {
       return;
     }
     this.markCurrentThreadSaved(parsed.threadId);
+    // PATCH(model-output): bind before dispatch so the manager watches the same local ID.
+    let turnId = this.activeForegroundTurnId;
+    if (!turnId) {
+      turnId = this.createTurnId();
+      this.modelOutput = CodexModelOutput.autonomous({
+        turnId,
+        threadId: this.currentThreadId,
+        currentTurnId: this.currentTurnId,
+        started: parsed,
+      });
+    }
     this.acceptedTurnId = null;
     this.currentTurnId = parsed.turnId;
     if (this.resolveForegroundSettlement !== null) {
@@ -7592,7 +7608,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.pendingForegroundTurnIdentification = null;
     }
     this.resetTurnTrackingState();
-    this.emitEvent({ type: "turn_started", provider: CODEX_PROVIDER });
+    this.emitEvent({ type: "turn_started", provider: CODEX_PROVIDER, turnId }); // PATCH(model-output)
   }
 
   // Codex has written the rollout by the time it announces a thread's turn, including a

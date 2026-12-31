@@ -264,6 +264,43 @@ test("only explicit live root deltas count, even when a completed item produces 
   await Array.fromAsync(stream);
 });
 
+// PATCH(model-output)
+test("a Codex wake-up only credits its own native turn", async () => {
+  const { manager, id, session, server, stream, snapshot, send } = await fixture();
+  const first = snapshot();
+  server.completeTurn();
+  await Array.fromAsync(stream);
+
+  const started = new Promise<void>((resolve) => {
+    const stop = manager.subscribe(
+      (event) => {
+        if (event.type === "agent_state" && event.agent.lifecycle === "running") {
+          stop();
+          resolve();
+        }
+      },
+      { agentId: id, replayState: false },
+    );
+  });
+  server.startsTurn({ threadId, turnId: "wake" });
+  await started;
+  expect(snapshot()?.turnId).not.toBe(first?.turnId);
+  expect(snapshot()?.lastModelOutputAt).toBeNull();
+
+  async function think(native: string) {
+    const output = waitForNextEvent(session, "timeline", ({ item }) => item.type === "reasoning");
+    send(reasoning, { threadId, turnId: native, itemId: native, delta: "Plan" });
+    await output;
+  }
+  await think(turnId);
+  expect(snapshot()?.lastModelOutputAt).toBeNull();
+  await think("wake");
+  expect(snapshot()?.lastModelOutputAt).toBe(new Date().toISOString());
+  const done = waitForNextEvent(session, "turn_completed");
+  server.completeTurn();
+  await done;
+});
+
 test("a native start with no reply ID cannot attribute even a stamped delta", async () => {
   const { session, server, stream, snapshot, send } = await fixture({ "turn/start": () => ({}) });
   expect(snapshot()).toHaveProperty("turnId");

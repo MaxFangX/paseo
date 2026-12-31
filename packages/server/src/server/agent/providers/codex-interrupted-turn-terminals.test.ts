@@ -207,6 +207,42 @@ describe("an interrupted Codex turn's commands end before the next turn", () => 
     expect(harness.terminated()).toEqual(["201", "202"]);
   });
 
+  // PATCH(model-output)
+  test("a queued wake-up retains receipt time and needs an explicit root thread", async () => {
+    const { appServer, session, startTurn, interrupts, completesTurn } = createHarness();
+    await startTurn("start work", "fake-turn-1");
+    await interrupts();
+    const started = waitForNextEvent(session, "turn_started");
+    const output = waitForNextEvent(session, "timeline", ({ item }) => item.type === "reasoning");
+    vi.useFakeTimers({ toFake: ["Date"], now: 1000 });
+    try {
+      appServer.startsTurn({ threadId: THREAD, turnId: "wake" });
+      appServer.child.stdout.write(
+        JSON.stringify({
+          method: "item/reasoning/summaryTextDelta",
+          params: { threadId: THREAD, turnId: "wake", itemId: "thought", delta: "plan" },
+        }) + "\n",
+      );
+      vi.setSystemTime(2000);
+      const { turnId } = await started;
+      await output;
+      expect(session.modelOutput?.watch(turnId!, vi.fn())).toBe(1000);
+      await completesTurn();
+
+      const ambiguous = waitForNextEvent(session, "turn_started");
+      appServer.child.stdout.write(
+        JSON.stringify({ method: "turn/started", params: { turn: { id: "missing-thread" } } }) +
+          "\n",
+      );
+      const next = await ambiguous;
+      expect(session.modelOutput?.watch(next.turnId!, vi.fn())).toBeUndefined();
+      await completesTurn();
+      appServer.assertNoErrors();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("sends the next turn/start only after the terminates are answered", async () => {
     const answer = deferred();
     const harness = createHarness({

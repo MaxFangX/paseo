@@ -20,7 +20,7 @@ interface RootNotification {
   currentTurnId: string | null;
 }
 
-/** One turn/start request. Only its reply binds the Paseo ID to a native turn. */
+/** A prompt binds on the turn/start reply. A wake-up binds on root turn/started. */
 export class CodexModelOutput {
   private nativeId?: string;
   private early: Map<string, number> | null = new Map();
@@ -28,9 +28,23 @@ export class CodexModelOutput {
   private notify?: (at: number) => void;
 
   constructor(
-    private readonly foregroundId: string,
+    readonly turnId: string,
     private readonly threadId: string | null,
+    private readonly source: "prompt" | "autonomous" = "prompt",
   ) {}
+
+  static autonomous(input: {
+    turnId: string;
+    threadId: string | null;
+    currentTurnId: string | null;
+    started: { threadId: string | null; turnId: string };
+  }): CodexModelOutput | undefined {
+    const { turnId, threadId, currentTurnId, started } = input;
+    if (currentTurnId !== null || started.threadId !== threadId) return undefined;
+    const tracker = new CodexModelOutput(turnId, threadId, "autonomous");
+    tracker.accept(started.turnId, null);
+    return tracker;
+  }
 
   accept(nativeId: string | undefined, currentTurnId: string | null): void {
     if (
@@ -45,7 +59,10 @@ export class CodexModelOutput {
   }
 
   observe({ method, params, receivedAt, foregroundId, currentTurnId }: RootNotification): void {
-    if (foregroundId !== this.foregroundId || !textDeltas.has(method)) return;
+    if (!textDeltas.has(method)) return;
+    if (this.source === "autonomous") {
+      if (foregroundId !== null || currentTurnId !== this.nativeId) return;
+    } else if (foregroundId !== this.turnId) return;
     // The adapter also routes missing thread IDs to the root. Require both native IDs here.
     if (!params || params.threadId !== this.threadId) return;
     const { turnId, itemId, delta } = params;
@@ -69,7 +86,7 @@ export class CodexModelOutput {
   }
 
   watch(turnId: string, notify: (at: number) => void): number | null | undefined {
-    if (!this.nativeId || turnId !== this.foregroundId) return undefined;
+    if (!this.nativeId || turnId !== this.turnId) return undefined;
     this.notify = notify;
     return this.lastAt;
   }
@@ -79,7 +96,7 @@ export class CodexModelOutput {
 export function watchModelOutput(agent: ManagedAgent, publish: () => void): void {
   const turnId = agent.activeTurnId;
   agent.lastModelOutputAt = undefined;
-  if (!turnId?.trim() || agent.activeForegroundTurnId !== turnId) return;
+  if (!turnId?.trim()) return;
   let pending = false;
   agent.lastModelOutputAt = agent.session?.modelOutput?.watch(turnId, (at) => {
     if (agent.activeTurnId !== turnId || agent.lastModelOutputAt === at) return;

@@ -868,7 +868,7 @@ export interface ProviderUsageEnvironment {
 }
 
 export interface AgentSession {
-  // PATCH(model-output): the live foreground turn owns this observation.
+  // PATCH(model-output): the live turn owns this observation.
   readonly modelOutput?: {
     watch(turnId: string, notify: (at: number) => void): number | null | undefined;
   };
