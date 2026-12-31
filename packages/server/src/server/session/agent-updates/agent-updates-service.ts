@@ -61,7 +61,7 @@ export interface AgentUpdatesService {
   clearSubscription(subscriptionId: string): void;
   hasSubscription(): boolean;
   includesLiveAgent(agent: ManagedAgent, subscriptionIds?: ReadonlySet<string>): Promise<boolean>;
-  forwardLiveAgent(agent: ManagedAgent): Promise<void>;
+  forwardLiveAgent(agent: ManagedAgent, modelOutputTick?: true): Promise<void>; // PATCH(model-output)
   forwardStoredAgent(record: StoredAgentRecord): Promise<void>;
   emitStoredRecord(record: StoredAgentRecord): Promise<AgentSnapshotPayload>;
   removeAgent(agentId: string): Promise<void>;
@@ -360,7 +360,8 @@ export function createAgentUpdatesService(deps: AgentUpdatesServiceDeps): AgentU
     );
   }
 
-  async function publishPayload(payload: AgentSnapshotPayload): Promise<void> {
+  async function publishPayload(payload: AgentSnapshotPayload, tick?: true): Promise<void> {
+    // PATCH(model-output)
     const observers = [...subscriptions.values()];
     if (observers.length === 0) return;
     const project = payload.workspaceId
@@ -371,6 +372,7 @@ export function createAgentUpdatesService(deps: AgentUpdatesServiceDeps): AgentU
         project !== null &&
         ((await deps.includesWorkspace?.(payload, sub.backgroundVisibility)) ?? true) &&
         matchesAgentUpdatesFilter({ agent: payload, project, filter: sub.filter });
+      if (tick && !matches) continue; // PATCH(model-output): no removals for paginated observers.
       bufferOrEmit(
         sub,
         matches
@@ -399,9 +401,10 @@ export function createAgentUpdatesService(deps: AgentUpdatesServiceDeps): AgentU
 
   async function emitAgentPayload(
     projectPayload: () => AgentSnapshotPayload | Promise<AgentSnapshotPayload>,
+    tick?: true, // PATCH(model-output)
   ): Promise<void> {
     try {
-      if (hasSubscription()) await publishPayload(await projectPayload());
+      if (hasSubscription()) await publishPayload(await projectPayload(), tick);
     } catch (error) {
       deps.logger.error({ err: error }, "Failed to emit agent update");
     }
@@ -442,14 +445,18 @@ export function createAgentUpdatesService(deps: AgentUpdatesServiceDeps): AgentU
     return agentUpdate.then(() => workspaceUpdate ?? undefined);
   }
 
-  function forwardLiveAgent(agent: ManagedAgent): Promise<void> {
+  // PATCH(model-output): a timestamp changes no workspace activity.
+  function forwardLiveAgent(agent: ManagedAgent, modelOutputTick?: true): Promise<void> {
     if (!hasSubscription()) {
+      if (modelOutputTick) return Promise.resolve();
       return agent.workspaceId ? triggerWorkspaceUpdate(agent.workspaceId) : Promise.resolve();
     }
     const payload = toAgentPayload(agent);
-    return forwardWithWorkspaceUpdate(payload.id, payload.workspaceId, () =>
-      deps.enrichAgentPayload(payload),
-    );
+    const project = () => deps.enrichAgentPayload(payload);
+    if (modelOutputTick) {
+      return enqueueAgentUpdate(payload.id, () => emitAgentPayload(project, modelOutputTick));
+    }
+    return forwardWithWorkspaceUpdate(payload.id, payload.workspaceId, project);
   }
 
   function forwardStoredAgent(record: StoredAgentRecord): Promise<void> {

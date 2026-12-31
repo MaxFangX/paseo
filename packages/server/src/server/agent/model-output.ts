@@ -1,5 +1,4 @@
 // PATCH(model-output)
-import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 import type { ManagedAgent } from "./agent-manager.js";
 
 const textDeltas = new Set([
@@ -80,7 +79,7 @@ export class CodexModelOutput {
 export function watchModelOutput(agent: ManagedAgent, publish: () => void): void {
   const turnId = agent.activeTurnId;
   agent.lastModelOutputAt = undefined;
-  if (!turnId?.trim() || agent.activeForegroundTurnId !== turnId || isDelegatedAgent(agent)) return;
+  if (!turnId?.trim() || agent.activeForegroundTurnId !== turnId) return;
   let pending = false;
   agent.lastModelOutputAt = agent.session?.modelOutput?.watch(turnId, (at) => {
     if (agent.activeTurnId !== turnId || agent.lastModelOutputAt === at) return;
@@ -96,6 +95,6 @@ export function watchModelOutput(agent: ManagedAgent, publish: () => void): void
 
 export function projectModelOutput(agent: ManagedAgent) {
   const at = agent.lastModelOutputAt;
-  if (at === undefined || !agent.activeTurnStartedAt || isDelegatedAgent(agent)) return {};
+  if (at === undefined || !agent.activeTurnStartedAt) return {};
   return { lastModelOutputAt: at === null ? null : new Date(at).toISOString() };
 }

@@ -495,6 +495,7 @@ export type AgentManagerEvent =
 export type AgentSubscriber = (event: AgentManagerEvent) => void;
 
 export interface SubscribeOptions {
+  includeModelOutputTicks?: boolean; // PATCH(model-output)
   agentId?: string;
   replayState?: boolean;
   /** Receive events for internal agents too. Off by default for global subscribers. */
@@ -1962,7 +1963,13 @@ export class AgentManager {
     const targetAgentId =
       options?.agentId == null ? null : validateAgentId(options.agentId, "subscribe");
     const record: SubscriptionRecord = {
-      callback,
+      // PATCH(model-output): only snapshot consumers need ticks. Never wake queues or waiters.
+      callback: options?.includeModelOutputTicks
+        ? callback
+        : (event) => {
+            if (event.type === "agent_state" && event.modelOutputTick) return;
+            callback(event);
+          },
       agentId: targetAgentId,
       includeInternal: options?.includeInternal === true,
     };

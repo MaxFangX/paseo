@@ -25,7 +25,10 @@ const turnId = "fake-turn-1";
 const assistant = "item/agentMessage/delta";
 const reasoning = "item/reasoning/summaryTextDelta";
 
-async function fixture(handlers: Parameters<typeof createFakeCodexAppServer>[0] = {}) {
+async function fixture(
+  handlers: Parameters<typeof createFakeCodexAppServer>[0] = {},
+  labels?: Record<string, string>,
+) {
   const cwd = await mkdtemp(join(tmpdir(), "model-output-"));
   onTestFinished(() => rm(cwd, { recursive: true, force: true }));
   const server = createFakeCodexAppServer({
@@ -60,7 +63,7 @@ async function fixture(handlers: Parameters<typeof createFakeCodexAppServer>[0] 
   const agent = await manager.createAgent(
     { provider: "codex", cwd, modeId: "full-access", model: "gpt-5.4" },
     undefined,
-    { workspaceId: undefined },
+    { workspaceId: undefined, labels },
   );
   if (!agent.session) throw new Error("Missing fake session");
   const { id, session } = agent;
@@ -91,7 +94,14 @@ test("only model output ticks bypass the storage subscriber", async () => {
   const { manager, id, session, send, server, stream } = await fixture();
   await vi.advanceTimersByTimeAsync(0);
   const applySnapshot = vi.fn(async () => {});
-  const detach = attachAgentStoragePersistence(createTestLogger(), manager, { applySnapshot });
+  // Exercise the hook even with a source that forwards ticks to every listener.
+  const detach = attachAgentStoragePersistence(
+    createTestLogger(),
+    {
+      subscribe: (callback) => manager.subscribe(callback, { includeModelOutputTicks: true }),
+    },
+    { applySnapshot },
+  );
   applySnapshot.mockClear();
   manager.notifyAgentState(id);
   expect(applySnapshot).toHaveBeenCalledTimes(1);
@@ -102,14 +112,23 @@ test("only model output ticks bypass the storage subscriber", async () => {
   send(reasoning, { threadId, turnId, itemId: "thought", delta: "Plan" });
   await output;
   applySnapshot.mockClear();
+  const ordinary = vi.fn();
+  const stop = manager.subscribe(
+    (event) => {
+      if (event.type === "agent_state") ordinary();
+    },
+    { replayState: false },
+  );
   const states = vi.fn();
   const unsubscribe = manager.subscribe(
     (event) => {
       if (event.type === "agent_state") states(event.agent);
     },
-    { agentId: id, replayState: false },
+    { agentId: id, replayState: false, includeModelOutputTicks: true },
   );
   await vi.advanceTimersByTimeAsync(5_000);
+  expect(ordinary).not.toHaveBeenCalled();
+  stop();
   expect(states).toHaveBeenCalledTimes(1);
   expect(states.mock.calls[0][0]).not.toHaveProperty("modelOutputTick");
   expect(applySnapshot).not.toHaveBeenCalled();
@@ -122,8 +141,11 @@ test("only model output ticks bypass the storage subscriber", async () => {
   await Array.fromAsync(stream);
 });
 
-test("resubscription retains output through a long tool and history replay", async () => {
-  const { manager, id, session, server, stream, start, snapshot, send } = await fixture();
+test("a delegated Codex agent retains output through a long tool and history replay", async () => {
+  const { manager, id, session, server, stream, start, snapshot, send } = await fixture(
+    {},
+    { [PARENT_AGENT_ID_LABEL]: "parent" },
+  );
   const first = snapshot();
   expect(first?.lastModelOutputAt).toBeNull();
   const updates: Array<string | null | undefined> = [];
@@ -134,7 +156,7 @@ test("resubscription retains output through a long tool and history replay", asy
           updates.push(toAgentPayload(event.agent).activeTurn?.lastModelOutputAt);
         }
       },
-      { agentId: id },
+      { agentId: id, includeModelOutputTicks: true },
     );
   }
   await vi.advanceTimersByTimeAsync(0);
@@ -184,8 +206,7 @@ test("resubscription retains output through a long tool and history replay", asy
   expect(snapshot()).toEqual({ ...first, lastModelOutputAt: later });
   const live = manager.getAgent(id)!;
   expect(toStoredAgentRecord(live)).not.toHaveProperty("lastModelOutputAt");
-  const child = toAgentPayload({ ...live, labels: { [PARENT_AGENT_ID_LABEL]: "parent" } });
-  expect(child.activeTurn).not.toHaveProperty("lastModelOutputAt");
+  expect(live.labels[PARENT_AGENT_ID_LABEL]).toBe("parent");
   stop();
 
   server.completeTurn();
@@ -202,8 +223,17 @@ test("resubscription retains output through a long tool and history replay", asy
   send(assistant, { threadId, turnId, itemId: "late", delta: "Late" });
   await stale;
   expect(snapshot()?.lastModelOutputAt).toBeNull();
+  const stopNext = subscribe();
+  const current = waitForNextEvent(session, "timeline", ({ item }) => item.type === "reasoning");
+  send(reasoning, { threadId, turnId: "fake-turn-2", itemId: "thought2", delta: "Next" });
+  await current;
+  expect(snapshot()?.lastModelOutputAt).toBe(new Date().toISOString());
   server.completeTurn();
   await Array.fromAsync(next);
+  const count = updates.length;
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(updates).toHaveLength(count);
+  stopNext();
 });
 
 test("only explicit live root deltas count, even when a completed item produces text", async () => {

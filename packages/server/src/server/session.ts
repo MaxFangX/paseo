@@ -2473,6 +2473,11 @@ export class Session {
         }
 
         if (event.type === "agent_state") {
+          // PATCH(model-output): keep transient ticks out of session logs too.
+          if (event.modelOutputTick) {
+            void this.agentUpdates.forwardLiveAgent(event.agent, event.modelOutputTick);
+            return;
+          }
           this.sessionLogger.trace(
             {
               agentId: event.agent.id,
@@ -2562,7 +2567,7 @@ export class Session {
       },
       // Internal agents flow through so exact-id subscribers and opted-in
       // listings see them; everything else above filters them out.
-      { replayState: false, includeInternal: true },
+      { replayState: false, includeInternal: true, includeModelOutputTicks: true }, // PATCH(model-output)
     );
   }
 

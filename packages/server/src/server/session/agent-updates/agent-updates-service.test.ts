@@ -316,6 +316,29 @@ describe("matchesAgentUpdatesFilter", () => {
 });
 
 describe("forwardLiveAgent", () => {
+  // PATCH(model-output)
+  test("output ticks reach matching clients without a workspace refresh", async () => {
+    const h = buildHarness();
+    const payload = h.register(makeAgentPayload({ id: "a", workspaceId: "w" }));
+    payload.activeTurn = {
+      turnId: "turn",
+      startedAt: payload.createdAt,
+      lastModelOutputAt: payload.updatedAt,
+    };
+    const agent = h.managed("a");
+    await h.service.forwardLiveAgent(agent, true);
+    expect(h.emitted).toEqual([]);
+    h.service.beginSubscription({ subscriptionId: "watch" });
+    h.service.flushBootstrapped("watch");
+    h.service.beginSubscription({ subscriptionId: "idle", filter: { statuses: ["idle"] } });
+    h.service.flushBootstrapped("idle", { snapshotAgentIds: null });
+    await h.service.forwardLiveAgent(agent, true);
+    expect(h.emitted).toEqual([
+      { type: "agent_update", payload: { kind: "upsert", agent: payload, project: makeProject() } },
+    ]);
+    expect(h.workspaceUpdates).toEqual([]);
+  });
+
   test("emits snapshots for one agent in forward call order", async () => {
     const h = buildHarness();
     h.service.beginSubscription({ subscriptionId: "sub", filter: {} });
